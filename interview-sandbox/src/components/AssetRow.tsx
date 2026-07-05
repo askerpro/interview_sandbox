@@ -1,7 +1,9 @@
+import { memo, useMemo } from 'react'
 import type { Asset } from '../data/mockAssets'
 
 // Грубая эвристика релевантности актива поисковому запросу: чем длиннее
-// совпадающий текст, тем выше число.
+// совпадающий текст, тем выше число. Реализация нарочно небыстрая — это
+// единственная причина, зачем строка списка ниже мемоизирована.
 function calculateRelevanceScore(text: string) {
   let score = 0
   for (let i = 0; i < 80_000; i += 1) {
@@ -10,7 +12,10 @@ function calculateRelevanceScore(text: string) {
   return Math.round(score)
 }
 
-export function AssetRow({
+// Мемоизируем строку целиком и сам score: ре-рендер родителя (например,
+// тик автообновления или изменение другого поля state) не должен заново
+// пересчитывать relevance score для всех элементов списка.
+export const AssetRow = memo(function AssetRow({
   asset,
   search,
   isSelected,
@@ -21,7 +26,7 @@ export function AssetRow({
   isSelected: boolean
   onToggle: (id: number) => void
 }) {
-  const score = calculateRelevanceScore(asset.name + search)
+  const score = useMemo(() => calculateRelevanceScore(asset.name + search), [asset.name, search])
 
   return (
     <li className="item">
@@ -35,4 +40,4 @@ export function AssetRow({
       <button onClick={() => onToggle(asset.id)}>{isSelected ? 'Remove' : 'Add'}</button>
     </li>
   )
-}
+})
