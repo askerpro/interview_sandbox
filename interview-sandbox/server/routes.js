@@ -1,13 +1,25 @@
-import { findAssets, refreshPrices } from './assets.js'
+import { findCryptoAssets, findCryptoAssetById, refreshCryptoPrices } from './crypto.js'
 
 export function registerRoutes(app) {
-  app.get('/api/assets', async (request, response) => {
+  app.get('/api/crypto/:id', async (request, response) => {
+    const id = Number(request.params.id)
+    const asset = await findCryptoAssetById(id)
+
+    if (!asset) {
+      response.status(404).json({ error: 'Not found' })
+      return
+    }
+
+    response.json(asset)
+  })
+
+  app.get('/api/crypto', async (request, response) => {
     const search = String(request.query.search ?? '')
-    response.json(await findAssets(search))
+    response.json(await findCryptoAssets(search))
   })
 
   app.post('/api/refresh', async (_request, response) => {
-    await refreshPrices()
+    await refreshCryptoPrices()
     response.json({ ok: true })
   })
 

@@ -75,7 +75,12 @@ button {
   gap: 12px;
   align-items: flex-start;
   border-bottom: 1px solid #e5e7eb;
-  padding: 10px 0;
+  padding: 10px 8px;
+}
+
+.item--selected {
+  background: #eff6ff;
+  border-radius: 8px;
 }
 
 .meta {

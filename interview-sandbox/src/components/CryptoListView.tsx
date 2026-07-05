@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchAssets, refreshPrices } from '../api/assetsApi'
+import { fetchCryptoAssets, refreshCryptoPrices } from '../api/cryptoApi'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
 import { setSearch, toggleAutoRefresh, toggleSelection } from '../store/watchlistSlice'
-import { AssetRow } from './AssetRow'
+import { CryptoRow } from './CryptoRow'
 
-export function AssetListView() {
+export function CryptoListView() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
 
@@ -16,15 +16,15 @@ export function AssetListView() {
   const [logs, setLogs] = useState<string[]>([])
   const [activeTab, setActiveTab] = useState<'all' | 'selected'>('all')
 
-  const assetsQuery = useQuery({
-    queryKey: ['assets', search],
-    queryFn: () => fetchAssets(search),
+  const cryptoQuery = useQuery({
+    queryKey: ['crypto', search],
+    queryFn: () => fetchCryptoAssets(search),
   })
 
   const refreshMutation = useMutation({
-    mutationFn: refreshPrices,
+    mutationFn: refreshCryptoPrices,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
+      queryClient.invalidateQueries({ queryKey: ['crypto'] })
     },
   })
 
@@ -52,9 +52,15 @@ export function AssetListView() {
     return () => clearInterval(id)
   }, [isAutoRefreshOn])
 
-  const assets = assetsQuery.data ?? []
+  const assets = cryptoQuery.data ?? []
   const filteredAssets = assets.filter((asset) =>
     asset.name.toLowerCase().includes(search.toLowerCase()),
+  )
+
+  // Выбранные активы поднимаются наверх списка — так за ними удобнее следить,
+  // пока их цена тикает своим отдельным опросом (см. CryptoRow).
+  const sortedAssets = [...filteredAssets].sort(
+    (a, b) => Number(selectedIds.includes(b.id)) - Number(selectedIds.includes(a.id)),
   )
 
   const selectedAssets = useMemo(
@@ -63,7 +69,7 @@ export function AssetListView() {
   )
 
   const total = selectedAssets.reduce((sum, asset) => sum + asset.price, 0)
-  const visibleAssets = activeTab === 'all' ? filteredAssets : selectedAssets
+  const visibleAssets = activeTab === 'all' ? sortedAssets : selectedAssets
 
   return (
     <>
@@ -83,7 +89,7 @@ export function AssetListView() {
           <button onClick={() => setActiveTab('all')}>All</button>
           <button onClick={() => setActiveTab('selected')}>Selected ({selectedIds.length})</button>
         </div>
-        {assetsQuery.isError ? (
+        {cryptoQuery.isError ? (
           <p className="error">API error. Проверь соединение с сервером и CORS.</p>
         ) : null}
       </section>
@@ -92,7 +98,7 @@ export function AssetListView() {
         <h2>{activeTab === 'all' ? 'All assets' : 'Selected assets'}</h2>
         <ul className="list">
           {visibleAssets.map((asset) => (
-            <AssetRow
+            <CryptoRow
               key={asset.id}
               asset={asset}
               search={search}

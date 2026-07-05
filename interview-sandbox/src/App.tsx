@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { checkHealth } from './api/assetsApi'
+import { checkHealth } from './api/cryptoApi'
 import { ServerUnavailable } from './components/ServerUnavailable'
-import { AssetListView } from './components/AssetListView'
+import { CryptoListView } from './components/CryptoListView'
 
 type HealthStatus = 'loading' | 'success' | 'error'
 
@@ -47,7 +47,7 @@ export function App() {
 
       {healthStatus === 'loading' ? <p>Проверяем соединение с сервером...</p> : null}
       {healthStatus === 'error' ? <ServerUnavailable onRetry={runHealthCheck} /> : null}
-      {healthStatus === 'success' ? <AssetListView /> : null}
+      {healthStatus === 'success' ? <CryptoListView /> : null}
     </main>
   )
 }
