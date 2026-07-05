@@ -9,20 +9,21 @@ export function CryptoRow({
   asset,
   search,
   isSelected,
+  isLiveUpdatesOn,
   onToggle,
 }: {
   asset: CryptoAsset
   search: string
   isSelected: boolean
+  isLiveUpdatesOn: boolean
   onToggle: (id: number) => void
 }) {
   const [liveAsset, setLiveAsset] = useState<CryptoAsset | null>(null)
 
-  // Пока актив выбран, держим его цену свежей отдельным опросом бэкенда —
-  // список целиком обновляется реже (см. CryptoListView), а выбранные
-  // пользователем активы должны тикать сами по себе.
+  // Только выбранные активы опрашиваются отдельно и держат свежую цену;
+  // остальной список остаётся таким, каким получен при первом рендере.
   useEffect(() => {
-    if (!isSelected) {
+    if (!isSelected || !isLiveUpdatesOn) {
       setLiveAsset(null)
       return
     }
@@ -32,7 +33,7 @@ export function CryptoRow({
     }, LIVE_POLL_INTERVAL_MS)
 
     return () => clearInterval(id)
-  }, [isSelected, asset.id])
+  }, [isSelected, isLiveUpdatesOn, asset.id])
 
   return (
     <CryptoCard asset={liveAsset ?? asset} search={search} isSelected={isSelected} onToggle={onToggle} />

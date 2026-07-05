@@ -31,12 +31,3 @@ export async function findCryptoAssetById(id) {
   asset.price = Math.max(0.01, Number((asset.price * (1 + changePercent)).toFixed(2)))
   return asset
 }
-
-export async function refreshCryptoPrices() {
-  await wait(FAKE_LATENCY_MS)
-
-  for (const asset of cryptoAssets) {
-    const changePercent = (Math.random() - 0.5) * 0.06
-    asset.price = Math.max(0.01, Number((asset.price * (1 + changePercent)).toFixed(2)))
-  }
-}

@@ -1,64 +1,33 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchCryptoAssets, refreshCryptoPrices } from '../api/cryptoApi'
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { fetchCryptoAssets } from '../api/cryptoApi'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
 import { setSearch, toggleAutoRefresh, toggleSelection } from '../store/watchlistSlice'
 import { CryptoRow } from './CryptoRow'
 
 export function CryptoListView() {
   const dispatch = useAppDispatch()
-  const queryClient = useQueryClient()
 
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
   const search = useAppSelector((state) => state.watchlist.search)
   const isAutoRefreshOn = useAppSelector((state) => state.watchlist.isAutoRefreshOn)
 
-  const [logs, setLogs] = useState<string[]>([])
   const [activeTab, setActiveTab] = useState<'all' | 'selected'>('all')
 
+  // Список запрашивается один раз на каждое значение search, без
+  // периодического опроса. Актуальную цену дальше держат только строки
+  // выбранных активов (см. CryptoRow) — Auto refresh управляет именно ими.
   const cryptoQuery = useQuery({
     queryKey: ['crypto', search],
     queryFn: () => fetchCryptoAssets(search),
   })
-
-  const refreshMutation = useMutation({
-    mutationFn: refreshCryptoPrices,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['crypto'] })
-    },
-  })
-
-  // Синхронизирует цены с сервером при изменении поискового запроса.
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      refreshMutation.mutate(undefined, {
-        onSuccess: () => setLogs((prev) => [`Refreshed for "${search}"`, ...prev].slice(0, 8)),
-      })
-    }, 500)
-
-    return () => clearTimeout(timeout)
-  }, [search])
-
-  // Пока включён Auto refresh, периодически подтягивает свежие цены с сервера.
-  useEffect(() => {
-    if (!isAutoRefreshOn) {
-      return
-    }
-
-    const id = setInterval(() => {
-      refreshMutation.mutate()
-    }, 3000)
-
-    return () => clearInterval(id)
-  }, [isAutoRefreshOn])
 
   const assets = cryptoQuery.data ?? []
   const filteredAssets = assets.filter((asset) =>
     asset.name.toLowerCase().includes(search.toLowerCase()),
   )
 
-  // Выбранные активы поднимаются наверх списка — так за ними удобнее следить,
-  // пока их цена тикает своим отдельным опросом (см. CryptoRow).
+  // Выбранные активы поднимаются наверх списка — так за ними удобнее следить.
   const sortedAssets = [...filteredAssets].sort(
     (a, b) => Number(selectedIds.includes(b.id)) - Number(selectedIds.includes(a.id)),
   )
@@ -103,6 +72,7 @@ export function CryptoListView() {
               asset={asset}
               search={search}
               isSelected={selectedIds.includes(asset.id)}
+              isLiveUpdatesOn={isAutoRefreshOn}
               onToggle={(id) => dispatch(toggleSelection(id))}
             />
           ))}
@@ -111,12 +81,6 @@ export function CryptoListView() {
 
       <section className="panel">
         <h2>Selected total: ${total.toFixed(2)}</h2>
-        <p>Recent logs:</p>
-        <ul>
-          {logs.map((log, index) => (
-            <li key={`${log}-${index}`}>{log}</li>
-          ))}
-        </ul>
       </section>
     </>
   )

@@ -32,15 +32,3 @@ export async function fetchCryptoAssetById(id: number): Promise<CryptoAsset> {
 
   return response.json() as Promise<CryptoAsset>
 }
-
-export async function refreshCryptoPrices(): Promise<{ ok: boolean }> {
-  const response = await fetch(`${API_BASE}/api/refresh`, {
-    method: 'POST',
-  })
-
-  if (!response.ok) {
-    throw new Error(`Failed to refresh crypto prices: ${response.status}`)
-  }
-
-  return response.json() as Promise<{ ok: boolean }>
-}
