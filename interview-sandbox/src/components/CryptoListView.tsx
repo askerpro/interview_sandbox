@@ -52,8 +52,8 @@ export function CryptoListView() {
 
   return (
     <>
-      <section className="panel">
-        <label>
+      <section className="panel filters">
+        <label className="search-field">
           <span>Search assets</span>
           <input
             value={search}
