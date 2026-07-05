@@ -7,14 +7,12 @@ const LIVE_POLL_INTERVAL_MS = 4000
 
 export function CryptoRow({
   asset,
-  search,
   isSelected,
   isLiveUpdatesOn,
   onToggle,
   onLiveUpdate,
 }: {
   asset: CryptoAsset
-  search: string
   isSelected: boolean
   isLiveUpdatesOn: boolean
   onToggle: (id: number) => void
@@ -35,5 +33,5 @@ export function CryptoRow({
     return () => clearInterval(id)
   }, [isSelected, isLiveUpdatesOn, asset.id, onLiveUpdate])
 
-  return <CryptoCard asset={asset} search={search} isSelected={isSelected} onToggle={onToggle} />
+  return <CryptoCard asset={asset} isSelected={isSelected} onToggle={onToggle} />
 }

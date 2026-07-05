@@ -32,3 +32,14 @@ export async function fetchCryptoAssetById(id: number): Promise<CryptoAsset> {
 
   return response.json() as Promise<CryptoAsset>
 }
+
+export async function fetchCryptoRiskScore(id: number): Promise<number> {
+  const response = await fetch(`${API_BASE}/api/crypto/${id}/score`)
+
+  if (!response.ok) {
+    throw new Error(`Failed to load risk score for ${id}: ${response.status}`)
+  }
+
+  const data = (await response.json()) as { score: number }
+  return data.score
+}

@@ -32,6 +32,14 @@ export function CryptoListView() {
     setLiveOverrides((prev) => ({ ...prev, [updated.id]: updated }))
   }, [])
 
+  // Стабильная ссылка на колбэк: CryptoCard мемоизирован и сравнивает пропсы
+  // поверхностно — если onToggle пересоздавать инлайн на каждый рендер,
+  // memo() никогда не сработает.
+  const handleToggle = useCallback(
+    (id: number) => dispatch(toggleSelection(id)),
+    [dispatch],
+  )
+
   const assets = (cryptoQuery.data ?? []).map((asset) => liveOverrides[asset.id] ?? asset)
   const filteredAssets = assets.filter((asset) =>
     asset.name.toLowerCase().includes(search.toLowerCase()),
@@ -81,10 +89,9 @@ export function CryptoListView() {
             <CryptoRow
               key={asset.id}
               asset={asset}
-              search={search}
               isSelected={selectedIds.includes(asset.id)}
               isLiveUpdatesOn={isAutoRefreshOn}
-              onToggle={(id) => dispatch(toggleSelection(id))}
+              onToggle={handleToggle}
               onLiveUpdate={handleLiveUpdate}
             />
           ))}
