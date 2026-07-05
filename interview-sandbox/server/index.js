@@ -5,7 +5,7 @@ import { registerRoutes } from './routes.js'
 const app = express()
 const port = 3001
 
-app.use(cors({ origin: `http://localhost:${port}` }))
+app.use(cors({ origin: 'http://localhost:5173' }))
 
 app.disable('x-powered-by')
 app.use(express.json())
