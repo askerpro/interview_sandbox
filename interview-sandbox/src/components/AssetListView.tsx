@@ -30,9 +30,13 @@ export function AssetListView() {
 
   // Синхронизирует цены с сервером при изменении поискового запроса.
   useEffect(() => {
-    refreshMutation.mutate(undefined, {
-      onSuccess: () => setLogs((prev) => [`Refreshed for "${search}"`, ...prev].slice(0, 8)),
-    })
+    const timeout = setTimeout(() => {
+      refreshMutation.mutate(undefined, {
+        onSuccess: () => setLogs((prev) => [`Refreshed for "${search}"`, ...prev].slice(0, 8)),
+      })
+    }, 500)
+
+    return () => clearTimeout(timeout)
   }, [search])
 
   // Пока включён Auto refresh, периодически подтягивает свежие цены с сервера.
@@ -41,9 +45,11 @@ export function AssetListView() {
       return
     }
 
-    setInterval(() => {
+    const id = setInterval(() => {
       refreshMutation.mutate()
     }, 3000)
+
+    return () => clearInterval(id)
   }, [isAutoRefreshOn])
 
   const assets = assetsQuery.data ?? []
