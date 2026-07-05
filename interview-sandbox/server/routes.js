@@ -1,21 +1,9 @@
-import { findCryptoAssets, findCryptoAssetById, calculateRiskScore } from './crypto.js'
+import { findCryptoAssets, findCryptoAssetByName } from './crypto.js'
 
 export function registerRoutes(app) {
-  app.get('/api/crypto/:id/score', async (request, response) => {
-    const id = Number(request.params.id)
-    const score = await calculateRiskScore(id)
-
-    if (score === null) {
-      response.status(404).json({ error: 'Not found' })
-      return
-    }
-
-    response.json({ score })
-  })
-
-  app.get('/api/crypto/:id', async (request, response) => {
-    const id = Number(request.params.id)
-    const asset = await findCryptoAssetById(id)
+  app.get('/api/crypto/:name', async (request, response) => {
+    const name = request.params.name
+    const asset = await findCryptoAssetByName(name)
 
     if (!asset) {
       response.status(404).json({ error: 'Not found' })
@@ -25,9 +13,8 @@ export function registerRoutes(app) {
     response.json(asset)
   })
 
-  app.get('/api/crypto', async (request, response) => {
-    const search = String(request.query.search ?? '')
-    response.json(await findCryptoAssets(search))
+  app.get('/api/crypto', async (_request, response) => {
+    response.json(await findCryptoAssets())
   })
 
   app.get('/api/health', (_request, response) => {

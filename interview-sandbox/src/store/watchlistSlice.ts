@@ -1,15 +1,13 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
 export type WatchlistUiState = {
-  selectedIds: number[]
+  selectedIds: string[]
   search: string
-  isAutoRefreshOn: boolean
 }
 
 const initialState: WatchlistUiState = {
   selectedIds: [],
   search: '',
-  isAutoRefreshOn: true,
 }
 
 const watchlistSlice = createSlice({
@@ -19,7 +17,7 @@ const watchlistSlice = createSlice({
     setSearch: (state, action: PayloadAction<string>) => {
       state.search = action.payload
     },
-    toggleSelection: (state, action: PayloadAction<number>) => {
+    toggleSelection: (state, action: PayloadAction<string>) => {
       const id = action.payload
       const index = state.selectedIds.indexOf(id)
 
@@ -29,11 +27,8 @@ const watchlistSlice = createSlice({
         state.selectedIds.push(id)
       }
     },
-    toggleAutoRefresh: (state) => {
-      state.isAutoRefreshOn = !state.isAutoRefreshOn
-    },
   },
 })
 
-export const { setSearch, toggleSelection, toggleAutoRefresh } = watchlistSlice.actions
+export const { setSearch, toggleSelection } = watchlistSlice.actions
 export const watchlistReducer = watchlistSlice.reducer

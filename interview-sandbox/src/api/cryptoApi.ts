@@ -12,9 +12,8 @@ export async function checkHealth(): Promise<{ ok: boolean }> {
   return response.json() as Promise<{ ok: boolean }>
 }
 
-export async function fetchCryptoAssets(search: string): Promise<CryptoAsset[]> {
-  const params = new URLSearchParams({ search })
-  const response = await fetch(`${API_BASE}/api/crypto?${params.toString()}`)
+export async function fetchCryptoAssets(): Promise<CryptoAsset[]> {
+  const response = await fetch(`${API_BASE}/api/crypto`)
 
   if (!response.ok) {
     throw new Error(`Failed to load crypto assets: ${response.status}`)
@@ -23,23 +22,12 @@ export async function fetchCryptoAssets(search: string): Promise<CryptoAsset[]> 
   return response.json() as Promise<CryptoAsset[]>
 }
 
-export async function fetchCryptoAssetById(id: number): Promise<CryptoAsset> {
-  const response = await fetch(`${API_BASE}/api/crypto/${id}`)
+export async function fetchCryptoAssetByName(name: string): Promise<CryptoAsset> {
+  const response = await fetch(`${API_BASE}/api/crypto/${encodeURIComponent(name)}`)
 
   if (!response.ok) {
-    throw new Error(`Failed to load crypto asset ${id}: ${response.status}`)
+    throw new Error(`Failed to load crypto asset ${name}: ${response.status}`)
   }
 
   return response.json() as Promise<CryptoAsset>
-}
-
-export async function fetchCryptoRiskScore(id: number): Promise<number> {
-  const response = await fetch(`${API_BASE}/api/crypto/${id}/score`)
-
-  if (!response.ok) {
-    throw new Error(`Failed to load risk score for ${id}: ${response.status}`)
-  }
-
-  const data = (await response.json()) as { score: number }
-  return data.score
 }

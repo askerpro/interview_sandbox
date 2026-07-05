@@ -1,62 +1,59 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { CryptoAsset } from '../data/mockCryptoAssets'
 import { fetchCryptoAssets } from '../api/cryptoApi'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
-import { setSearch, toggleAutoRefresh, toggleSelection } from '../store/watchlistSlice'
+import { setSearch, toggleSelection } from '../store/watchlistSlice'
 import { CryptoCard } from './CryptoCard'
+import { SelectedAssetsPanel } from './SelectedAssetsPanel'
 
 export function CryptoListView() {
   const dispatch = useAppDispatch()
 
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
   const search = useAppSelector((state) => state.watchlist.search)
-  const isAutoRefreshOn = useAppSelector((state) => state.watchlist.isAutoRefreshOn)
 
-  const [activeTab, setActiveTab] = useState<'all' | 'selected'>('all')
-
-  // Список запрашивается один раз на каждое значение search, без
-  // периодического опроса. Актуальную цену дальше держат только карточки
-  // выбранных активов (см. CryptoCard) — Auto refresh управляет именно ими.
+  // Список из 35 активов запрашивается один раз целиком, без периодического
+  // опроса и без серверной фильтрации по search — иначе выбранный, но не
+  // подходящий под текущий поиск актив пропадал бы из ответа сервера, а
+  // значит и из SelectedAssetsPanel, даже до клиентской фильтрации.
+  // Актуальную цену дальше держат только карточки выбранных активов.
   const cryptoQuery = useQuery({
-    queryKey: ['crypto', search],
-    queryFn: () => fetchCryptoAssets(search),
+    queryKey: ['crypto'],
+    queryFn: fetchCryptoAssets,
   })
-
-  // Живые цены, которые прислали строки выбранных активов. Держим их здесь,
-  // а не внутри строки, чтобы "Selected total" не расходился с тем, что
-  // нарисовано в самих строках.
-  const [liveOverrides, setLiveOverrides] = useState<Record<number, CryptoAsset>>({})
-
-  const handleLiveUpdate = useCallback((updated: CryptoAsset) => {
-    setLiveOverrides((prev) => ({ ...prev, [updated.id]: updated }))
-  }, [])
 
   // Стабильная ссылка на колбэк: CryptoCard мемоизирован и сравнивает пропсы
   // поверхностно — если onToggle пересоздавать инлайн на каждый рендер,
   // memo() никогда не сработает.
   const handleToggle = useCallback(
-    (id: number) => dispatch(toggleSelection(id)),
+    (name: string) => dispatch(toggleSelection(name)),
     [dispatch],
   )
 
-  const assets = (cryptoQuery.data ?? []).map((asset) => liveOverrides[asset.id] ?? asset)
-  const filteredAssets = assets.filter((asset) =>
-    asset.name.toLowerCase().includes(search.toLowerCase()),
-  )
+  // Карточки в основном списке всегда isSelected={false}, поэтому их эффект
+  // polling'а никогда не запускается и onLiveUpdate реально не вызывается —
+  // но ссылка всё равно должна быть стабильной, иначе memo() не сработает.
+  const noop = useCallback(() => {}, [])
 
-  // Выбранные активы поднимаются наверх списка — так за ними удобнее следить.
-  const sortedAssets = [...filteredAssets].sort(
-    (a, b) => Number(selectedIds.includes(b.id)) - Number(selectedIds.includes(a.id)),
-  )
+  const assets = cryptoQuery.data ?? []
 
+  // Выбранные активы живут в отдельном компоненте (SelectedAssetsPanel) —
+  // не зависят от текущего фильтра, не дублируются в основном списке и не
+  // ре-рендерят его при обновлении своих цен.
   const selectedAssets = useMemo(
-    () => assets.filter((asset) => selectedIds.includes(asset.id)),
+    () => assets.filter((asset) => selectedIds.includes(asset.name)),
     [assets, selectedIds],
   )
 
-  const total = selectedAssets.reduce((sum, asset) => sum + asset.price, 0)
-  const visibleAssets = activeTab === 'all' ? sortedAssets : selectedAssets
+  const filteredUnselectedAssets = useMemo(
+    () =>
+      assets.filter(
+        (asset) =>
+          !selectedIds.includes(asset.name) &&
+          asset.name.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [assets, selectedIds, search],
+  )
 
   return (
     <>
@@ -69,30 +66,22 @@ export function CryptoListView() {
             placeholder="Type to search..."
           />
         </label>
-        <button onClick={() => dispatch(toggleAutoRefresh())}>
-          Auto refresh: {isAutoRefreshOn ? 'ON' : 'OFF'}
-        </button>
-        <div className="tabs">
-          <button onClick={() => setActiveTab('all')}>All</button>
-          <button onClick={() => setActiveTab('selected')}>Selected ({selectedIds.length})</button>
-        </div>
-        <p className="total">Selected total: ${total.toFixed(2)}</p>
         {cryptoQuery.isError ? (
           <p className="error">API error. Проверь соединение с сервером и CORS.</p>
         ) : null}
       </section>
 
+      <SelectedAssetsPanel assets={selectedAssets} onToggle={handleToggle} />
+
       <section className="panel">
-        <h2>{activeTab === 'all' ? 'All assets' : 'Selected assets'}</h2>
         <ul className="list">
-          {visibleAssets.map((asset) => (
+          {filteredUnselectedAssets.map((asset) => (
             <CryptoCard
-              key={asset.id}
+              key={asset.name}
               asset={asset}
-              isSelected={selectedIds.includes(asset.id)}
-              isLiveUpdatesOn={isAutoRefreshOn}
+              isSelected={false}
               onToggle={handleToggle}
-              onLiveUpdate={handleLiveUpdate}
+              onLiveUpdate={noop}
             />
           ))}
         </ul>

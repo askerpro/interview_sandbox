@@ -1,58 +1,56 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { CryptoAsset } from '../data/mockCryptoAssets'
-import { fetchCryptoAssetById, fetchCryptoRiskScore } from '../api/cryptoApi'
+import { fetchCryptoAssetByName } from '../api/cryptoApi'
 
 const LIVE_POLL_INTERVAL_MS = 4000
 
-export const CryptoCard = memo(function CryptoCard({
+function CryptoCardComponent({
   asset,
   isSelected,
-  isLiveUpdatesOn,
   onToggle,
   onLiveUpdate,
 }: {
   asset: CryptoAsset
   isSelected: boolean
-  isLiveUpdatesOn: boolean
-  onToggle: (id: number) => void
+  onToggle: (name: string) => void
   onLiveUpdate: (asset: CryptoAsset) => void
 }) {
-  const [riskScore, setRiskScore] = useState<number | null>(null)
-
-  // Risk score считает бэкенд-сервис (в реальной системе — по истории
-  // волатильности), это настоящий сетевой запрос, а не локальное
-  // вычисление. Поэтому карточку стоит мемоизировать: без этого она будет
-  // дёргать бэкенд на каждый чужой ре-рендер списка, а не только когда
-  // реально сменился актив.
-  useEffect(() => {
-    fetchCryptoRiskScore(asset.id).then(setRiskScore)
-  }, [asset.id])
+  const arrowRef = useRef<HTMLSpanElement>(null)
+  const lastPriceRef = useRef(asset.price)
 
   // Только выбранные активы опрашиваются отдельно; свежие данные уходят
-  // родителю через onLiveUpdate — он же считает "Selected total", так что
-  // сумма и то, что нарисовано в строке, не должны разойтись.
+  // родителю через onLiveUpdate — он же считает "Selected total". Стрелку
+  // направления цены рисуем напрямую через ref: это мгновенный индикатор
+  // одного тика, заводить под него React state незачем.
   useEffect(() => {
-    if (!isSelected || !isLiveUpdatesOn) {
+    if (!isSelected) {
       return
     }
 
     const id = setInterval(() => {
-      fetchCryptoAssetById(asset.id).then(onLiveUpdate)
+      fetchCryptoAssetByName(asset.name).then((updated) => {
+        const isUp = updated.price >= lastPriceRef.current
+        arrowRef.current.textContent = isUp ? '▲' : '▼'
+        arrowRef.current.className = isUp ? 'price-arrow price-arrow--up' : 'price-arrow price-arrow--down'
+        lastPriceRef.current = updated.price
+        onLiveUpdate(updated)
+      })
     }, LIVE_POLL_INTERVAL_MS)
 
     return () => clearInterval(id)
-  }, [isSelected, isLiveUpdatesOn, asset.id, onLiveUpdate])
+  }, [isSelected, asset.name, onLiveUpdate])
 
   return (
     <li className={isSelected ? 'item item--selected' : 'item'}>
       <div>
         <strong>{asset.name}</strong>
         <div className="meta">
-          ${asset.price} / {asset.category}
+          ${asset.price} / {asset.category} <span ref={arrowRef} className="price-arrow" />
         </div>
-        <div className="meta">Risk score: {riskScore ?? '...'}</div>
       </div>
-      <button onClick={() => onToggle(asset.id)}>{isSelected ? 'Remove' : 'Add'}</button>
+      <button onClick={() => onToggle(asset.name)}>{isSelected ? 'Remove' : 'Add'}</button>
     </li>
   )
-})
+}
+
+export const CryptoCard = memo(CryptoCardComponent)
