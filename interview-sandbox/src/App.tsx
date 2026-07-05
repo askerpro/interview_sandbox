@@ -7,6 +7,7 @@ type HealthStatus = 'loading' | 'success' | 'error'
 
 export function App() {
   const [healthStatus, setHealthStatus] = useState<HealthStatus>('loading')
+  const [isOverviewExpanded, setIsOverviewExpanded] = useState(true)
 
   // Один запрос на инициализацию — без автоматических повторов React Query,
   // поэтому при недоступном сервере (например, CORS) в консоли будет ровно
@@ -26,23 +27,33 @@ export function App() {
   return (
     <main className="container">
       <header>
-        <h1>Crypto Tracker</h1>
-        <ul className="overview">
-          <li>
-            <strong>Asset</strong> — карточка криптоактива: название, цена,
-            категория. Поиск ищет активы по названию.
-          </li>
-          <li>
-            <strong>Selected</strong> — подборка активов, добавленных кнопками
-            «Add»/«Remove». Вкладка «Selected» показывает только их и общую
-            стоимость портфеля.
-          </li>
-          <li>
-            <strong>Auto refresh</strong> — периодически подтягивает
-            актуальные рыночные цены с сервера, чтобы портфель не расходился
-            с рынком.
-          </li>
-        </ul>
+        <div className="header-top">
+          <h1>Crypto Tracker</h1>
+          <button
+            className="header-toggle"
+            onClick={() => setIsOverviewExpanded((prev) => !prev)}
+          >
+            {isOverviewExpanded ? 'Hide details' : 'Show details'}
+          </button>
+        </div>
+        {isOverviewExpanded ? (
+          <ul className="overview">
+            <li>
+              <strong>Asset</strong> — карточка криптоактива: название, цена,
+              категория. Поиск ищет активы по названию.
+            </li>
+            <li>
+              <strong>Selected</strong> — подборка активов, добавленных кнопками
+              «Add»/«Remove». Вкладка «Selected» показывает только их и общую
+              стоимость портфеля.
+            </li>
+            <li>
+              <strong>Auto refresh</strong> — периодически подтягивает
+              актуальные рыночные цены с сервера, чтобы портфель не расходился
+              с рынком.
+            </li>
+          </ul>
+        ) : null}
       </header>
 
       {healthStatus === 'loading' ? <p>Проверяем соединение с сервером...</p> : null}
