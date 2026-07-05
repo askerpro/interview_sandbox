@@ -26,7 +26,7 @@ export function App() {
 
   return (
     <main className="container">
-      <header>
+      <header className="panel">
         <div className="header-top">
           <h1>Crypto Tracker</h1>
           <button

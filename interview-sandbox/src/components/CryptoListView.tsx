@@ -4,7 +4,7 @@ import type { CryptoAsset } from '../data/mockCryptoAssets'
 import { fetchCryptoAssets } from '../api/cryptoApi'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
 import { setSearch, toggleAutoRefresh, toggleSelection } from '../store/watchlistSlice'
-import { CryptoRow } from './CryptoRow'
+import { CryptoCard } from './CryptoCard'
 
 export function CryptoListView() {
   const dispatch = useAppDispatch()
@@ -16,8 +16,8 @@ export function CryptoListView() {
   const [activeTab, setActiveTab] = useState<'all' | 'selected'>('all')
 
   // Список запрашивается один раз на каждое значение search, без
-  // периодического опроса. Актуальную цену дальше держат только строки
-  // выбранных активов (см. CryptoRow) — Auto refresh управляет именно ими.
+  // периодического опроса. Актуальную цену дальше держат только карточки
+  // выбранных активов (см. CryptoCard) — Auto refresh управляет именно ими.
   const cryptoQuery = useQuery({
     queryKey: ['crypto', search],
     queryFn: () => fetchCryptoAssets(search),
@@ -86,7 +86,7 @@ export function CryptoListView() {
         <h2>{activeTab === 'all' ? 'All assets' : 'Selected assets'}</h2>
         <ul className="list">
           {visibleAssets.map((asset) => (
-            <CryptoRow
+            <CryptoCard
               key={asset.id}
               asset={asset}
               isSelected={selectedIds.includes(asset.id)}
