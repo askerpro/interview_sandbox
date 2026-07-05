@@ -51,6 +51,11 @@ button {
   gap: 8px;
 }
 
+.total {
+  margin-top: 12px;
+  font-weight: 600;
+}
+
 .overview {
   margin: 8px 0 0;
   padding-left: 20px;

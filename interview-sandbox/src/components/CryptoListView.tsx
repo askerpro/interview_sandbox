@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import type { CryptoAsset } from '../data/mockCryptoAssets'
 import { fetchCryptoAssets } from '../api/cryptoApi'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
 import { setSearch, toggleAutoRefresh, toggleSelection } from '../store/watchlistSlice'
@@ -22,7 +23,16 @@ export function CryptoListView() {
     queryFn: () => fetchCryptoAssets(search),
   })
 
-  const assets = cryptoQuery.data ?? []
+  // Живые цены, которые прислали строки выбранных активов. Держим их здесь,
+  // а не внутри строки, чтобы "Selected total" не расходился с тем, что
+  // нарисовано в самих строках.
+  const [liveOverrides, setLiveOverrides] = useState<Record<number, CryptoAsset>>({})
+
+  const handleLiveUpdate = useCallback((updated: CryptoAsset) => {
+    setLiveOverrides((prev) => ({ ...prev, [updated.id]: updated }))
+  }, [])
+
+  const assets = (cryptoQuery.data ?? []).map((asset) => liveOverrides[asset.id] ?? asset)
   const filteredAssets = assets.filter((asset) =>
     asset.name.toLowerCase().includes(search.toLowerCase()),
   )
@@ -58,6 +68,7 @@ export function CryptoListView() {
           <button onClick={() => setActiveTab('all')}>All</button>
           <button onClick={() => setActiveTab('selected')}>Selected ({selectedIds.length})</button>
         </div>
+        <p className="total">Selected total: ${total.toFixed(2)}</p>
         {cryptoQuery.isError ? (
           <p className="error">API error. Проверь соединение с сервером и CORS.</p>
         ) : null}
@@ -74,13 +85,10 @@ export function CryptoListView() {
               isSelected={selectedIds.includes(asset.id)}
               isLiveUpdatesOn={isAutoRefreshOn}
               onToggle={(id) => dispatch(toggleSelection(id))}
+              onLiveUpdate={handleLiveUpdate}
             />
           ))}
         </ul>
-      </section>
-
-      <section className="panel">
-        <h2>Selected total: ${total.toFixed(2)}</h2>
       </section>
     </>
   )
