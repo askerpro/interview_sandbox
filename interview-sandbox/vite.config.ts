@@ -3,11 +3,10 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  build: {
-    target: 'esnext',
-    minify: false,
-    sourcemap: true,
-    cssCodeSplit: false,
-    chunkSizeWarningLimit: 3000,
+  server: {
+    // Ходим на бэкенд через same-origin /api — прокси снимает вопрос CORS в dev.
+    proxy: {
+      '/api': 'http://localhost:3001',
+    },
   },
 })

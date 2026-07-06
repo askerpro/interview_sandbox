@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Provider } from 'react-redux'
 import { App } from './App'
-import { store } from './store/store'
+import { store } from './store'
 import './style.css'
 
 const rootElement = document.getElementById('app')
