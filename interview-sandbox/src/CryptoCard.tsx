@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { fetchAssetById, type CryptoAsset } from './api'
 
-const LIVE_POLL_MS = 4000
+export const LIVE_POLL_MS = 4000
 
 export function formatPrice(price: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -18,15 +19,18 @@ function CardView({
   asset,
   isSelected,
   direction,
+  loading,
   onToggle,
 }: {
   asset: CryptoAsset
   isSelected: boolean
   direction?: Direction
-  onToggle: (id: string) => void
+  loading?: boolean
+  onToggle: (asset: CryptoAsset) => void
 }) {
   return (
     <li className={isSelected ? 'card card--selected' : 'card'}>
+      {loading ? <span className="card-loading-bar" aria-hidden="true" /> : null}
       <div className="card-title">
         <span className="card-name">{asset.name}</span>
         <span className="card-symbol">{asset.symbol}</span>
@@ -40,7 +44,14 @@ function CardView({
         </span>
         <span className="card-category">{asset.category}</span>
       </div>
-      <button onClick={() => onToggle(asset.id)}>{isSelected ? 'Remove' : 'Add'}</button>
+      <button
+        className={isSelected ? 'star star--active' : 'star'}
+        onClick={() => onToggle(asset)}
+        aria-label={isSelected ? 'Remove from watchlist' : 'Add to watchlist'}
+        aria-pressed={isSelected}
+      >
+        {isSelected ? '★' : '☆'}
+      </button>
     </li>
   )
 }
@@ -49,46 +60,36 @@ function CardView({
 // приходит стабильным из useCallback) тик соседней карточки её не ре-рендерит.
 export const CryptoCard = memo(CardView)
 
-// Живая карточка выбранного актива. Опрашивает свою цену по id (setInterval с
-// cleanup), хранит цену и направление в собственном стейте — колокализация,
-// поэтому тик ре-рендерит только эту строку. Наверх отдаёт цену для суммы.
+// Живая карточка выбранного актива. Данные читает из кэша RQ по id — объект туда
+// засижен в момент добавления, поэтому карточка сразу с данными, без скелетона.
+// refetchInterval сам тянет свежую цену; направление держим в локальном ref.
+// Данные видны сразу, поэтому обновление помечаем лишь тихой полоской (isFetching).
 export function LiveCryptoCard({
   id,
   onToggle,
-  onPriceChange,
 }: {
   id: string
-  onToggle: (id: string) => void
-  onPriceChange: (id: string, price: number) => void
+  onToggle: (asset: CryptoAsset) => void
 }) {
-  const [asset, setAsset] = useState<CryptoAsset | null>(null)
+  const { data: asset, isFetching } = useQuery({
+    queryKey: ['asset', id],
+    queryFn: () => fetchAssetById(id),
+    refetchInterval: LIVE_POLL_MS,
+  })
+
   const [direction, setDirection] = useState<Direction>(null)
   const lastPrice = useRef<number | null>(null)
 
   useEffect(() => {
-    let cancelled = false
-
-    const tick = () => {
-      fetchAssetById(id)
-        .then((next) => {
-          if (cancelled) return
-          const prev = lastPrice.current
-          setDirection(prev == null ? null : next.price >= prev ? 'up' : 'down')
-          lastPrice.current = next.price
-          setAsset(next)
-          onPriceChange(id, next.price)
-        })
-        .catch(() => {})
+    if (!asset) return
+    const prev = lastPrice.current
+    if (prev != null && prev !== asset.price) {
+      setDirection(asset.price >= prev ? 'up' : 'down')
     }
+    lastPrice.current = asset.price
+  }, [asset])
 
-    tick()
-    const timer = setInterval(tick, LIVE_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [id, onPriceChange])
-
+  // Фолбэк, если карточку отрендерили без засиженного кэша (прямой переход).
   if (!asset) {
     return (
       <li className="card card--selected card--skeleton">
@@ -97,5 +98,7 @@ export function LiveCryptoCard({
     )
   }
 
-  return <CryptoCard asset={asset} isSelected direction={direction} onToggle={onToggle} />
+  return (
+    <CryptoCard asset={asset} isSelected direction={direction} loading={isFetching} onToggle={onToggle} />
+  )
 }

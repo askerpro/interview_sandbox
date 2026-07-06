@@ -1,9 +1,10 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { useDispatch, useSelector, type TypedUseSelectorHook } from 'react-redux'
 
-// В глобальном сторе живёт только то, что нужно нескольким несвязанным
-// местам и должно переживать перерисовки — набор выбранных активов.
-// Состояние фильтра (категория/поиск) — локальное в CryptoListView.
+// В сторе живёт только client state — какие активы выбраны (id). Сами объекты
+// активов (server state) лежат в кэше React Query по ключу ['asset', id]:
+// при добавлении объект сидируется в кэш → карточка рисуется сразу с данными,
+// а свежую цену докачивает refetchInterval. Фильтр (категория/поиск) — локально.
 const watchlistSlice = createSlice({
   name: 'watchlist',
   initialState: { selectedIds: [] as string[] },

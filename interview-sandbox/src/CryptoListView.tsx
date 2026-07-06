@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { fetchAssets, fetchCategories } from './api'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchAssetById, fetchAssets, fetchCategories, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { CryptoCard, LiveCryptoCard, formatPrice } from './CryptoCard'
+import { CryptoCard, LiveCryptoCard, formatPrice, LIVE_POLL_MS } from './CryptoCard'
 
 const MAX_RENDERED = 100
 
@@ -19,6 +19,7 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 export function CryptoListView() {
   const dispatch = useAppDispatch()
+  const queryClient = useQueryClient()
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
 
   // Состояние фильтра — локальное (client state). Список — server state в кэше RQ.
@@ -26,7 +27,15 @@ export function CryptoListView() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
 
-  const onToggle = useCallback((id: string) => dispatch(toggleSelection(id)), [dispatch])
+  // Сидируем объект в кэш ['asset', id] → карточка выбранного сразу с данными;
+  // в стор кладём только id.
+  const onToggle = useCallback(
+    (asset: CryptoAsset) => {
+      queryClient.setQueryData(['asset', asset.id], asset)
+      dispatch(toggleSelection(asset.id))
+    },
+    [dispatch, queryClient],
+  )
 
   const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: fetchCategories })
 
@@ -44,6 +53,11 @@ export function CryptoListView() {
   )
 
   const categories = ['All', ...(categoriesQuery.data ?? [])]
+
+  // «Занят» = ввод обогнал запрос (идёт дебаунс) ИЛИ запрос уже летит.
+  // Так индикатор зажигается с первого нажатия и гаснет только с приходом данных.
+  const isSearchPending = search !== debouncedSearch
+  const isBusy = (isSearchPending || assetsQuery.isFetching) && !assetsQuery.isLoading
 
   return (
     <>
@@ -65,10 +79,8 @@ export function CryptoListView() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search by name or symbol…"
           />
-          {/* Рефетч при живом списке — компактный спиннер у инпута, список не сносим */}
-          {assetsQuery.isFetching && !assetsQuery.isLoading ? (
-            <span className="spinner" role="status" aria-label="Updating" />
-          ) : null}
+          {/* Спиннер у инпута зажигается сразу с началом дебаунса */}
+          {isBusy ? <span className="spinner" role="status" aria-label="Updating" /> : null}
         </div>
       </section>
 
@@ -88,11 +100,15 @@ export function CryptoListView() {
           </ul>
         ) : (
           <>
+            {/* Яркая индетерминантная полоса — однозначный сигнал «идёт запрос» */}
+            <div className={isBusy ? 'progress progress--on' : 'progress'} aria-hidden="true">
+              <span className="progress-bar" />
+            </div>
             <p className="muted">
               {visibleAssets.length} assets
               {visibleAssets.length > MAX_RENDERED ? ` (showing ${MAX_RENDERED})` : ''}
             </p>
-            <ul className={assetsQuery.isFetching ? 'list list--updating' : 'list'}>
+            <ul className={isBusy ? 'list list--updating' : 'list'}>
               {visibleAssets.slice(0, MAX_RENDERED).map((asset) => (
                 <CryptoCard key={asset.id} asset={asset} isSelected={false} onToggle={onToggle} />
               ))}
@@ -111,17 +127,21 @@ function SelectedPanel({
   onToggle,
 }: {
   selectedIds: string[]
-  onToggle: (id: string) => void
+  onToggle: (asset: CryptoAsset) => void
 }) {
-  const [prices, setPrices] = useState<Record<string, number>>({})
-
-  const onPriceChange = useCallback((id: string, price: number) => {
-    setPrices((prev) => (prev[id] === price ? prev : { ...prev, [id]: price }))
-  }, [])
+  // Сумма портфеля — производное от тех же кэшированных запросов ['asset', id]
+  // (тот же ключ, что и в карточках → RQ дедуплицирует сетевые запросы).
+  const results = useQueries({
+    queries: selectedIds.map((id) => ({
+      queryKey: ['asset', id],
+      queryFn: () => fetchAssetById(id),
+      refetchInterval: LIVE_POLL_MS,
+    })),
+  })
 
   if (selectedIds.length === 0) return null
 
-  const total = selectedIds.reduce((sum, id) => sum + (prices[id] ?? 0), 0)
+  const total = results.reduce((sum, result) => sum + (result.data?.price ?? 0), 0)
 
   return (
     <section className="panel selected">
@@ -131,7 +151,7 @@ function SelectedPanel({
       </div>
       <ul className="list">
         {selectedIds.map((id) => (
-          <LiveCryptoCard key={id} id={id} onToggle={onToggle} onPriceChange={onPriceChange} />
+          <LiveCryptoCard key={id} id={id} onToggle={onToggle} />
         ))}
       </ul>
     </section>
