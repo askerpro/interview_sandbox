@@ -90,7 +90,11 @@ export function LiveCryptoCard({
   }, [id, onPriceChange])
 
   if (!asset) {
-    return <li className="card card--selected card--loading">Loading {id}…</li>
+    return (
+      <li className="card card--selected card--skeleton">
+        <span className="skeleton skeleton-bar" />
+      </li>
+    )
   }
 
   return <CryptoCard asset={asset} isSelected direction={direction} onToggle={onToggle} />

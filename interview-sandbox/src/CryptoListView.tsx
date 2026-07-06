@@ -59,11 +59,17 @@ export function CryptoListView() {
             </button>
           ))}
         </div>
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by name or symbol…"
-        />
+        <div className="search-row">
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by name or symbol…"
+          />
+          {/* Рефетч при живом списке — компактный спиннер у инпута, список не сносим */}
+          {assetsQuery.isFetching && !assetsQuery.isLoading ? (
+            <span className="spinner" role="status" aria-label="Updating" />
+          ) : null}
+        </div>
       </section>
 
       <SelectedPanel selectedIds={selectedIds} onToggle={onToggle} />
@@ -72,19 +78,27 @@ export function CryptoListView() {
         {assetsQuery.isError ? (
           <p className="error">Failed to load assets. Is the API running?</p>
         ) : assetsQuery.isLoading ? (
-          <p className="muted">Loading assets…</p>
+          // Холодный старт: данных ещё нет → скелетон-строки на месте контента
+          <ul className="list">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <li key={index} className="card card--skeleton">
+                <span className="skeleton skeleton-bar" />
+              </li>
+            ))}
+          </ul>
         ) : (
-          <p className="muted">
-            {visibleAssets.length} assets
-            {visibleAssets.length > MAX_RENDERED ? ` (showing ${MAX_RENDERED})` : ''}
-            {assetsQuery.isFetching ? ' · updating…' : ''}
-          </p>
+          <>
+            <p className="muted">
+              {visibleAssets.length} assets
+              {visibleAssets.length > MAX_RENDERED ? ` (showing ${MAX_RENDERED})` : ''}
+            </p>
+            <ul className={assetsQuery.isFetching ? 'list list--updating' : 'list'}>
+              {visibleAssets.slice(0, MAX_RENDERED).map((asset) => (
+                <CryptoCard key={asset.id} asset={asset} isSelected={false} onToggle={onToggle} />
+              ))}
+            </ul>
+          </>
         )}
-        <ul className="list">
-          {visibleAssets.slice(0, MAX_RENDERED).map((asset) => (
-            <CryptoCard key={asset.id} asset={asset} isSelected={false} onToggle={onToggle} />
-          ))}
-        </ul>
       </section>
     </>
   )
