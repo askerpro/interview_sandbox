@@ -44,6 +44,29 @@ body {
   margin: 4px 0;
 }
 
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.tab {
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #374151;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tab--active {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+}
+
 /* Filters */
 .chips {
   display: flex;

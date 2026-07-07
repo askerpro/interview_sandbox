@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchAssets, fetchAssetsByIds, fetchCategories, type CryptoAsset } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchAssets, fetchCategories, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { CryptoCard, formatPrice } from './CryptoCard'
+import { CryptoCard } from './CryptoCard'
 
 const MAX_RENDERED = 100
-const LIVE_POLL_MS = 4000
 
 // Локальный дебаунс: в queryKey уходит уже устоявшееся значение, а не каждый
 // набранный символ — иначе на каждый keystroke летит медленный запрос.
@@ -18,6 +17,7 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debounced
 }
 
+// Вкладка Market (Арка A): фильтр + список. Живых цен и панели тут нет.
 export function CryptoListView() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
@@ -28,8 +28,8 @@ export function CryptoListView() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
 
-  // Сидируем объект в кэш ['asset', id] → карточка выбранного сразу с данными;
-  // в стор кладём только id.
+  // При добавлении сидируем объект в кэш ['asset', id] → на вкладке Watchlist
+  // карточка сразу с данными. В стор кладём только id.
   const onToggle = useCallback(
     (asset: CryptoAsset) => {
       queryClient.setQueryData(['asset', asset.id], asset)
@@ -48,20 +48,15 @@ export function CryptoListView() {
     placeholderData: (previous) => previous,
   })
 
-  const visibleAssets = useMemo(
-    () => (assetsQuery.data ?? []).filter((asset) => !selectedIds.includes(asset.id)),
-    [assetsQuery.data, selectedIds],
-  )
-
+  const assets = assetsQuery.data ?? []
   const categories = ['All', ...(categoriesQuery.data ?? [])]
 
   // «Занят» = ввод обогнал запрос (идёт дебаунс) ИЛИ запрос уже летит.
-  // Так индикатор зажигается с первого нажатия и гаснет только с приходом данных.
   const isSearchPending = search !== debouncedSearch
   const isBusy = (isSearchPending || assetsQuery.isFetching) && !assetsQuery.isLoading
 
   return (
-    <main className="container">
+    <>
       <FilterBar
         categories={categories}
         category={category}
@@ -71,21 +66,19 @@ export function CryptoListView() {
         busy={isBusy}
       />
 
-      <SelectedPanel selectedIds={selectedIds} onToggle={onToggle} />
-
       <AssetList
-        assets={visibleAssets}
+        assets={assets}
+        selectedIds={selectedIds}
         isError={assetsQuery.isError}
         isLoading={assetsQuery.isLoading}
         busy={isBusy}
         onToggle={onToggle}
       />
-    </main>
+    </>
   )
 }
 
-// Фильтры: чипы категорий + поиск. Состояние фильтра живёт в родителе,
-// сюда приходит пропсами — компонент презентационный.
+// Фильтры: чипы категорий + поиск. Состояние живёт в родителе, сюда — пропсами.
 function FilterBar({
   categories,
   category,
@@ -127,16 +120,17 @@ function FilterBar({
   )
 }
 
-// Основной список: обрабатывает error / холодный старт (скелетон) / данные.
-// Данные приходят готовыми — сам ничего не фетчит.
+// Список: error / холодный старт (скелетон) / данные. Данные приходят готовыми.
 function AssetList({
   assets,
+  selectedIds,
   isError,
   isLoading,
   busy,
   onToggle,
 }: {
   assets: CryptoAsset[]
+  selectedIds: string[]
   isError: boolean
   isLoading: boolean
   busy: boolean
@@ -147,7 +141,6 @@ function AssetList({
       {isError ? (
         <p className="error">Failed to load assets. Is the API running?</p>
       ) : isLoading ? (
-        // Холодный старт: данных ещё нет → скелетон-строки на месте контента
         <ul className="list">
           {Array.from({ length: 6 }).map((_, index) => (
             <li key={index} className="card card--skeleton">
@@ -157,7 +150,6 @@ function AssetList({
         </ul>
       ) : (
         <>
-          {/* Яркая индетерминантная полоса — однозначный сигнал «идёт запрос» */}
           <div className={busy ? 'progress progress--on' : 'progress'} aria-hidden="true">
             <span className="progress-bar" />
           </div>
@@ -167,72 +159,16 @@ function AssetList({
           </p>
           <ul className={busy ? 'list list--updating' : 'list'}>
             {assets.slice(0, MAX_RENDERED).map((asset) => (
-              <CryptoCard key={asset.id} asset={asset} isSelected={false} onToggle={onToggle} />
+              <CryptoCard
+                key={asset.id}
+                asset={asset}
+                isSelected={selectedIds.includes(asset.id)}
+                onToggle={onToggle}
+              />
             ))}
           </ul>
         </>
       )}
-    </section>
-  )
-}
-
-// Панель выбранного владеет опросом: ОДИН батч-запрос ['watchlist', ids] с
-// refetchInterval тянет живые цены сразу для всех выбранных (не N запросов).
-// Данные раздаются в презентационные CryptoCard; сумма — производное.
-function SelectedPanel({
-  selectedIds,
-  onToggle,
-}: {
-  selectedIds: string[]
-  onToggle: (asset: CryptoAsset) => void
-}) {
-  const queryClient = useQueryClient()
-
-  const batch = useQuery({
-    queryKey: ['watchlist', selectedIds],
-    queryFn: () => fetchAssetsByIds(selectedIds),
-    enabled: selectedIds.length > 0,
-    refetchInterval: LIVE_POLL_MS,
-    placeholderData: keepPreviousData,
-  })
-
-  if (selectedIds.length === 0) return null
-
-  const byId = new Map((batch.data ?? []).map((asset) => [asset.id, asset]))
-  // Пре-инициализация только что добавленного: пока батч с новым id не вернулся,
-  // берём засиженный при добавлении снапшот ['asset', id].
-  const resolve = (id: string) =>
-    byId.get(id) ?? queryClient.getQueryData<CryptoAsset>(['asset', id])
-
-  const total = selectedIds.reduce((sum, id) => sum + (resolve(id)?.price ?? 0), 0)
-
-  return (
-    <section className="panel selected">
-      <div className="selected-header">
-        <h2>Selected ({selectedIds.length})</h2>
-        <span className="total">Total: {formatPrice(total)}</span>
-      </div>
-      <ul className="list">
-        {selectedIds.map((id) => {
-          const asset = resolve(id)
-          if (!asset) {
-            return (
-              <li key={id} className="card card--selected card--skeleton">
-                <span className="skeleton skeleton-bar" />
-              </li>
-            )
-          }
-          return (
-            <CryptoCard
-              key={id}
-              asset={asset}
-              isSelected
-              loading={batch.isFetching}
-              onToggle={onToggle}
-            />
-          )
-        })}
-      </ul>
     </section>
   )
 }
