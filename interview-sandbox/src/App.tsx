@@ -1,9 +1,14 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { CryptoListView } from './CryptoListView'
-import { WatchlistView } from './WatchlistView'
 import { useAppSelector } from './store'
 
 type Tab = 'market' | 'watchlist'
+
+// Watchlist грузится отдельным чанком по требованию — первый заход на вкладку.
+// Так код живых цен не попадает в initial bundle, пока его не открыли.
+const WatchlistView = lazy(() =>
+  import('./WatchlistView').then((module) => ({ default: module.WatchlistView })),
+)
 
 export function App() {
   const [tab, setTab] = useState<Tab>('market')
@@ -26,7 +31,19 @@ export function App() {
         </button>
       </nav>
 
-      {tab === 'market' ? <CryptoListView /> : <WatchlistView />}
+      {tab === 'market' ? (
+        <CryptoListView />
+      ) : (
+        <Suspense
+          fallback={
+            <section className="panel">
+              <p className="muted">Loading watchlist…</p>
+            </section>
+          }
+        >
+          <WatchlistView />
+        </Suspense>
+      )}
     </main>
   )
 }
