@@ -14,18 +14,15 @@ function randomLatency() {
   return LATENCY_BASE_MS + Math.floor(Math.random() * LATENCY_JITTER_MS)
 }
 
-// Серверная фильтрация: по категории (точное совпадение) и по подстроке в
-// имени/символе. Без параметров возвращается весь список — на этом и «горит»
+// Серверная фильтрация: по подстроке в имени/символе.
+// Без параметров возвращается весь список — на этом и «горит»
 // клиентская фильтрация всего датасета.
-export async function findCryptoAssets({ category, search } = {}) {
+export async function findCryptoAssets({ search } = {}) {
   await wait(randomLatency())
 
   const normalizedSearch = (search ?? '').trim().toLowerCase()
 
   return assets.filter((asset) => {
-    if (category && category !== 'All' && asset.category !== category) {
-      return false
-    }
     if (normalizedSearch) {
       const haystack = `${asset.name} ${asset.symbol}`.toLowerCase()
       if (!haystack.includes(normalizedSearch)) {

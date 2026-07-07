@@ -2,16 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAssetsByIds, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { formatPrice } from './CryptoListView'
+import { fakeHeavyFormatPrice as formatPrice } from './CryptoListView'
 
 const LIVE_POLL_MS = 4000
 
-type Direction = 'up' | 'down' | null
-const ARROW = { up: '▲', down: '▼' } as const
-
-// Вкладка Watchlist (Арка B). Владеет опросом: ОДИН батч-запрос
-// ['watchlist', ids] с refetchInterval тянет живые цены всех выбранных
-// (не N запросов). data раздаётся в LiveCard; сумма — производное.
 export function WatchlistView() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
@@ -25,6 +19,7 @@ export function WatchlistView() {
     enabled: selectedIds.length > 0,
     refetchInterval: LIVE_POLL_MS,
     placeholderData: keepPreviousData,
+    select: (data) => new Map(data.map((asset) => [asset.id, asset])),
   })
 
   if (selectedIds.length === 0) {
@@ -35,13 +30,12 @@ export function WatchlistView() {
     )
   }
 
-  const byId = new Map((batch.data ?? []).map((asset) => [asset.id, asset]))
   // Пре-инициализация только что добавленного: пока батч с новым id не вернулся,
   // берём засиженный при добавлении (на вкладке Market) снапшот ['asset', id].
-  const resolve = (id: string) =>
-    byId.get(id) ?? queryClient.getQueryData<CryptoAsset>(['asset', id])
+  const getAssetById = (id: string) =>
+    batch.data?.get(id) ?? queryClient.getQueryData<CryptoAsset>(['asset', id])
 
-  const total = selectedIds.reduce((sum, id) => sum + (resolve(id)?.price ?? 0), 0)
+  const total = selectedIds.reduce((sum, id) => sum + (getAssetById(id)?.price ?? 0), 0)
 
   return (
     <section className="panel selected">
@@ -51,7 +45,7 @@ export function WatchlistView() {
       </div>
       <ul className="list">
         {selectedIds.map((id) => {
-          const asset = resolve(id)
+          const asset = getAssetById(id)
           if (!asset) {
             return (
               <li key={id} className="card card--selected card--skeleton">
@@ -66,8 +60,9 @@ export function WatchlistView() {
   )
 }
 
-// Карточка watchlist: как CryptoCard, но со стрелкой направления цены (выводим
-// из изменения asset.price между рендерами) и тихой полоской обновления.
+type Direction = 'up' | 'down' | null
+const ARROW = { up: '▲', down: '▼' } as const
+
 function LiveCardView({
   asset,
   loading,

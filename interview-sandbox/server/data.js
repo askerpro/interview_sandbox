@@ -95,7 +95,6 @@ function buildAssets(total) {
 }
 
 export const ASSET_COUNT = 6000
-export const CATEGORY_LIST = CATEGORIES
 
 // Единый источник данных на время жизни процесса.
 export const assets = buildAssets(ASSET_COUNT)

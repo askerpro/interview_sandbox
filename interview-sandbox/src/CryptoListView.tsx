@@ -1,21 +1,20 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchAssets, fetchCategories, type CryptoAsset } from './api'
+import { fetchAssets, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
 
 const MAX_RENDERED = 100
 
-export function formatPrice(price: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: price < 1 ? 4 : 2,
-  }).format(price)
+/**
+ * A fake utility that simulates a CPU-heavy formatting operation.
+ * Used to artificially make the component heavier for testing purposes.
+ */
+export function fakeHeavyFormatPrice(price: number): string {
+  const start = performance.now()
+  while (performance.now() - start < 0.1) {}
+  return '$' + price
 }
 
-// Локальный дебаунс: в queryKey уходит уже устоявшееся значение, а не каждый
-// набранный символ — иначе на каждый keystroke летит медленный запрос.
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
@@ -25,19 +24,14 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debounced
 }
 
-// Вкладка Market (Арка A): фильтр + список. Живых цен и панели тут нет.
 export function CryptoListView() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
 
-  // Состояние фильтра — локальное (client state). Список — server state в кэше RQ.
-  const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
 
-  // При добавлении сидируем объект в кэш ['asset', id] → на вкладке Watchlist
-  // карточка сразу с данными. В стор кладём только id.
   const onToggle = useCallback(
     (asset: CryptoAsset) => {
       queryClient.setQueryData(['asset', asset.id], asset)
@@ -46,29 +40,31 @@ export function CryptoListView() {
     [dispatch, queryClient],
   )
 
-  const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: fetchCategories })
-
-  // Динамический queryKey: фильтрация на сервере, RQ кэширует по ключу и сам
-  // гасит гонку ответов (устаревший ключ не перетирает актуальный).
   const assetsQuery = useQuery({
-    queryKey: ['assets', category, debouncedSearch],
-    queryFn: () => fetchAssets({ category, search: debouncedSearch }),
+    queryKey: ['assets', debouncedSearch],
+    queryFn: () => fetchAssets({ search: debouncedSearch }),
     placeholderData: (previous) => previous,
   })
 
-  const assets = assetsQuery.data ?? []
-  const categories = ['All', ...(categoriesQuery.data ?? [])]
+  const assets = useMemo(() => {
+    const raw = assetsQuery.data ?? []
+    if (raw.length === 0) return raw
 
-  // «Занят» = ввод обогнал запрос (идёт дебаунс) ИЛИ запрос уже летит.
+    const selectedSet = new Set(selectedIds)
+    return [...raw].sort((a, b) => {
+      const aSelected = selectedSet.has(a.id)
+      const bSelected = selectedSet.has(b.id)
+      if (aSelected === bSelected) return 0
+      return aSelected ? -1 : 1
+    })
+  }, [assetsQuery.data, selectedIds])
+
   const isSearchPending = search !== debouncedSearch
   const isBusy = (isSearchPending || assetsQuery.isFetching) && !assetsQuery.isLoading
 
   return (
     <>
       <FilterBar
-        categories={categories}
-        category={category}
-        onCategory={setCategory}
         search={search}
         onSearch={setSearch}
         busy={isBusy}
@@ -86,35 +82,17 @@ export function CryptoListView() {
   )
 }
 
-// Фильтры: чипы категорий + поиск. Состояние живёт в родителе, сюда — пропсами.
 function FilterBar({
-  categories,
-  category,
-  onCategory,
   search,
   onSearch,
   busy,
 }: {
-  categories: string[]
-  category: string
-  onCategory: (name: string) => void
   search: string
   onSearch: (value: string) => void
   busy: boolean
 }) {
   return (
     <section className="panel filters">
-      <div className="chips">
-        {categories.map((name) => (
-          <button
-            key={name}
-            className={name === category ? 'chip chip--active' : 'chip'}
-            onClick={() => onCategory(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
       <div className="search-row">
         <input
           value={search}
@@ -128,7 +106,6 @@ function FilterBar({
   )
 }
 
-// Список: error / холодный старт (скелетон) / данные. Данные приходят готовыми.
 function AssetList({
   assets,
   selectedIds,
@@ -181,8 +158,6 @@ function AssetList({
   )
 }
 
-// Карточка списка: презентационная, мемоизирована. Живого обновления и анимаций
-// тут нет — это забота LiveCard на вкладке Watchlist.
 function CardView({
   asset,
   isSelected,
@@ -193,23 +168,32 @@ function CardView({
   onToggle: (asset: CryptoAsset) => void
 }) {
   return (
-    <li className={isSelected ? 'card card--selected' : 'card'}>
-      <div className="card-title">
-        <span className="card-name">{asset.name}</span>
-        <span className="card-symbol">{asset.symbol}</span>
+    <li className={isSelected ? 'card card--selected' : 'card'} style={{ display: 'block' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', alignItems: 'center', gap: '12px' }}>
+        <div className="card-title">
+          <span className="card-name">{asset.name}</span>
+          <span className="card-symbol">{asset.symbol}</span>
+        </div>
+        <div className="card-meta">
+          <span className="card-price">{fakeHeavyFormatPrice(asset.price)}</span>
+          <span className="card-category">{asset.category}</span>
+        </div>
+        <button
+          className={isSelected ? 'star star--active' : 'star'}
+          onClick={() => onToggle(asset)}
+          aria-label={isSelected ? 'Remove from watchlist' : 'Add to watchlist'}
+          aria-pressed={isSelected}
+        >
+          {isSelected ? '★' : '☆'}
+        </button>
       </div>
-      <div className="card-meta">
-        <span className="card-price">{formatPrice(asset.price)}</span>
-        <span className="card-category">{asset.category}</span>
-      </div>
-      <button
-        className={isSelected ? 'star star--active' : 'star'}
-        onClick={() => onToggle(asset)}
-        aria-label={isSelected ? 'Remove from watchlist' : 'Add to watchlist'}
-        aria-pressed={isSelected}
-      >
-        {isSelected ? '★' : '☆'}
-      </button>
+      <details className="card-details" onClick={(e) => e.stopPropagation()} style={{ marginTop: '8px', borderTop: '1px solid #eef0f4', paddingTop: '8px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: '13px', color: '#6b7280', userSelect: 'none' }}>Market data</summary>
+        <div style={{ marginTop: '8px', fontSize: '12px', color: '#6b7280' }}>
+          <p style={{ margin: '0 0 4px 0' }}>Asset ID: {asset.id}</p>
+          <p style={{ margin: 0 }}>Classified as {asset.category} token.</p>
+        </div>
+      </details>
     </li>
   )
 }

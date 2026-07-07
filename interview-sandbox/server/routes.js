@@ -1,13 +1,8 @@
 import { findCryptoAssets, findCryptoAssetById, findCryptoAssetsByIds } from './crypto.js'
-import { CATEGORY_LIST } from './data.js'
 
 export function registerRoutes(app) {
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
-  })
-
-  app.get('/api/categories', (_request, response) => {
-    response.json(CATEGORY_LIST)
   })
 
   // Батч свежих цен для выбранных активов: ?ids=a,b,c — один запрос на все.
@@ -28,12 +23,11 @@ export function registerRoutes(app) {
     response.json(asset)
   })
 
-  // Список с опциональной серверной фильтрацией: ?category=&search=
+  // Список с опциональной серверной фильтрацией: ?search=
   // Без параметров возвращает весь датасет (~6000).
   app.get('/api/crypto', async (request, response) => {
-    const { category, search } = request.query
+    const { search } = request.query
     const list = await findCryptoAssets({
-      category: typeof category === 'string' ? category : undefined,
       search: typeof search === 'string' ? search : undefined,
     })
     response.json(list)
