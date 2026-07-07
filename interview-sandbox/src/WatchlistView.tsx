@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAssetsByIds, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { formatPrice } from './CryptoCard'
+import { formatPrice } from './CryptoListView'
 
 const LIVE_POLL_MS = 4000
 
