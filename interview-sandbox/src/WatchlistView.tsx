@@ -19,7 +19,7 @@ export function WatchlistView() {
     enabled: selectedIds.length > 0,
     refetchInterval: LIVE_POLL_MS,
     placeholderData: keepPreviousData,
-    select: (data) => new Map(data.map((asset) => [asset.id, asset])),
+    select: (data) => new Map(data.items.map((asset) => [asset.id, asset])),
   })
 
   if (selectedIds.length === 0) {
@@ -73,12 +73,14 @@ function LiveCardView({
   onRemove: (asset: CryptoAsset) => void
 }) {
   const [direction, setDirection] = useState<Direction>(null)
+  const [delta, setDelta] = useState<number>(0)
   const lastPrice = useRef<number | null>(null)
 
   useEffect(() => {
     const prev = lastPrice.current
     if (prev != null && prev !== asset.price) {
       setDirection(asset.price >= prev ? 'up' : 'down')
+      setDelta(asset.price - prev)
     }
     lastPrice.current = asset.price
   }, [asset.price])
@@ -94,7 +96,14 @@ function LiveCardView({
         <span className="card-price">
           {formatPrice(asset.price)}
           {direction ? (
-            <span className={`arrow arrow--${direction}`}>{ARROW[direction]}</span>
+            <>
+              <span style={{ marginLeft: 8 }} className={`arrow--${delta > 0 ? 'up' : 'down'}`}>
+                {delta > 0 ? '+' : ''}{delta.toFixed(2)}
+              </span>
+              <span style={{ marginLeft: 4 }} className={`arrow arrow--${direction}`}>
+                {ARROW[direction]}
+              </span>
+            </>
           ) : null}
         </span>
         <span className="card-category">{asset.category}</span>

@@ -10,7 +10,8 @@ export function registerRoutes(app) {
   app.get('/api/crypto/batch', async (request, response) => {
     const raw = typeof request.query.ids === 'string' ? request.query.ids : ''
     const ids = raw.split(',').map((id) => id.trim()).filter(Boolean)
-    response.json(await findCryptoAssetsByIds(ids))
+    const items = await findCryptoAssetsByIds(ids)
+    response.json({ items })
   })
 
   // Живой тик конкретного актива.
@@ -26,10 +27,12 @@ export function registerRoutes(app) {
   // Список с опциональной серверной фильтрацией: ?search=
   // Без параметров возвращает весь датасет (~6000).
   app.get('/api/crypto', async (request, response) => {
-    const { search } = request.query
-    const list = await findCryptoAssets({
+    const { search, limit, offset } = request.query
+    const result = await findCryptoAssets({
       search: typeof search === 'string' ? search : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : undefined,
     })
-    response.json(list)
+    response.json(result)
   })
 }

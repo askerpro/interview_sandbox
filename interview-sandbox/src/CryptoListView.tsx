@@ -1,9 +1,7 @@
 import { memo, useCallback, useEffect, useState, useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAssets, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-
-const MAX_RENDERED = 100
 
 /**
  * A fake utility that simulates a CPU-heavy formatting operation.
@@ -40,14 +38,16 @@ export function CryptoListView() {
     [dispatch, queryClient],
   )
 
-  const assetsQuery = useQuery({
+  const assetsQuery = useInfiniteQuery({
     queryKey: ['assets', debouncedSearch],
-    queryFn: () => fetchAssets({ search: debouncedSearch }),
+    queryFn: ({ pageParam }) => fetchAssets({ search: debouncedSearch, offset: pageParam as number, limit: 50 }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextOffset : undefined,
     placeholderData: (previous) => previous,
   })
 
   const assets = useMemo(() => {
-    const raw = assetsQuery.data ?? []
+    const raw = assetsQuery.data?.pages.flatMap(page => page.items) ?? []
     if (raw.length === 0) return raw
 
     const selectedSet = new Set(selectedIds)
@@ -64,99 +64,72 @@ export function CryptoListView() {
 
   return (
     <>
-      <FilterBar
-        search={search}
-        onSearch={setSearch}
-        busy={isBusy}
-      />
+      <section className="panel filters">
+        <div className="search-row">
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by name or symbol…"
+          />
+          {/* Спиннер у инпута зажигается сразу с началом дебаунса */}
+          {isBusy ? <span className="spinner" role="status" aria-label="Updating" /> : null}
+        </div>
+      </section>
 
-      <AssetList
-        assets={assets}
-        selectedIds={selectedIds}
-        isError={assetsQuery.isError}
-        isLoading={assetsQuery.isLoading}
-        busy={isBusy}
-        onToggle={onToggle}
-      />
+      <section className="panel">
+        {assetsQuery.isError ? (
+          <p className="error">Failed to load assets. Is the API running?</p>
+        ) : assetsQuery.isLoading ? (
+          <ul className="list">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <li key={index} className="card card--skeleton">
+                <span className="skeleton skeleton-bar" />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <div className={isBusy ? 'progress progress--on' : 'progress'} aria-hidden="true">
+              <span className="progress-bar" />
+            </div>
+            <p className="muted">
+              {assets.length} assets loaded
+            </p>
+            <ul className={isBusy ? 'list list--updating' : 'list'}>
+              {assets.map((asset) => (
+                <CryptoCard
+                  key={asset.id}
+                  asset={asset}
+                  isSelected={selectedIds.includes(asset.id)}
+                  onToggle={onToggle}
+                />
+              ))}
+            </ul>
+            {assetsQuery.hasNextPage && (
+              <button
+                onClick={() => assetsQuery.fetchNextPage()}
+                disabled={assetsQuery.isFetchingNextPage}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  marginTop: '16px',
+                  borderRadius: '8px',
+                  border: '1px solid #d1d5db',
+                  background: '#fff',
+                  cursor: 'pointer'
+                }}
+              >
+                {assetsQuery.isFetchingNextPage ? 'Loading more...' : 'Load More'}
+              </button>
+            )}
+          </>
+        )}
+      </section>
     </>
   )
 }
 
-function FilterBar({
-  search,
-  onSearch,
-  busy,
-}: {
-  search: string
-  onSearch: (value: string) => void
-  busy: boolean
-}) {
-  return (
-    <section className="panel filters">
-      <div className="search-row">
-        <input
-          value={search}
-          onChange={(event) => onSearch(event.target.value)}
-          placeholder="Search by name or symbol…"
-        />
-        {/* Спиннер у инпута зажигается сразу с началом дебаунса */}
-        {busy ? <span className="spinner" role="status" aria-label="Updating" /> : null}
-      </div>
-    </section>
-  )
-}
 
-function AssetList({
-  assets,
-  selectedIds,
-  isError,
-  isLoading,
-  busy,
-  onToggle,
-}: {
-  assets: CryptoAsset[]
-  selectedIds: string[]
-  isError: boolean
-  isLoading: boolean
-  busy: boolean
-  onToggle: (asset: CryptoAsset) => void
-}) {
-  return (
-    <section className="panel">
-      {isError ? (
-        <p className="error">Failed to load assets. Is the API running?</p>
-      ) : isLoading ? (
-        <ul className="list">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <li key={index} className="card card--skeleton">
-              <span className="skeleton skeleton-bar" />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <>
-          <div className={busy ? 'progress progress--on' : 'progress'} aria-hidden="true">
-            <span className="progress-bar" />
-          </div>
-          <p className="muted">
-            {assets.length} assets
-            {assets.length > MAX_RENDERED ? ` (showing ${MAX_RENDERED})` : ''}
-          </p>
-          <ul className={busy ? 'list list--updating' : 'list'}>
-            {assets.slice(0, MAX_RENDERED).map((asset) => (
-              <CryptoCard
-                key={asset.id}
-                asset={asset}
-                isSelected={selectedIds.includes(asset.id)}
-                onToggle={onToggle}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
-  )
-}
 
 function CardView({
   asset,

@@ -17,20 +17,27 @@ function randomLatency() {
 // Серверная фильтрация: по подстроке в имени/символе.
 // Без параметров возвращается весь список — на этом и «горит»
 // клиентская фильтрация всего датасета.
-export async function findCryptoAssets({ search } = {}) {
+export async function findCryptoAssets({ search, limit = 50, offset = 0 } = {}) {
   await wait(randomLatency())
 
   const normalizedSearch = (search ?? '').trim().toLowerCase()
 
-  return assets.filter((asset) => {
-    if (normalizedSearch) {
+  let filtered = assets
+  if (normalizedSearch) {
+    filtered = assets.filter((asset) => {
       const haystack = `${asset.name} ${asset.symbol}`.toLowerCase()
-      if (!haystack.includes(normalizedSearch)) {
-        return false
-      }
-    }
-    return true
-  })
+      return haystack.includes(normalizedSearch)
+    })
+  }
+
+  const items = filtered.slice(offset, offset + limit)
+  const hasMore = offset + limit < filtered.length
+  
+  return {
+    items,
+    hasMore,
+    nextOffset: offset + limit
+  }
 }
 
 function tickPrice(asset) {

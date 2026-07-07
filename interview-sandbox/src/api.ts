@@ -17,12 +17,46 @@ async function apiFetch<T>(path: string, params?: Record<string, string>): Promi
   return response.json() as Promise<T>
 }
 
-export function fetchAssets(params: { search: string }): Promise<CryptoAsset[]> {
-  const query: Record<string, string> = {}
-  if (params.search.trim()) query.search = params.search.trim()
-  return apiFetch<CryptoAsset[]>('/crypto', query)
+export type FetchAssetsResponse = {
+  items: CryptoAsset[]
+  hasMore: boolean
+  nextOffset: number
 }
 
-export function fetchAssetsByIds(ids: string[]): Promise<CryptoAsset[]> {
-  return apiFetch<CryptoAsset[]>('/crypto/batch', { ids: ids.join(',') })
+/**
+ * GET /api/crypto
+ * 
+ * Поддерживаемые Query параметры (опциональные):
+ * - search (string) - поиск по подстроке в имени/символе
+ * - limit (number) - размер страницы
+ * - offset (number) - отступ
+ * 
+ * Успешный ответ (200 OK):
+ * {
+ *   items: CryptoAsset[];
+ *   hasMore: boolean;
+ *   nextOffset: number;
+ * }
+ */
+export function fetchAssets(params: { search: string; limit?: number; offset?: number }): Promise<FetchAssetsResponse> {
+  const query: Record<string, string> = {}
+  if (params.search.trim()) query.search = params.search.trim()
+  if (params.limit !== undefined) query.limit = String(params.limit)
+  if (params.offset !== undefined) query.offset = String(params.offset)
+  return apiFetch<FetchAssetsResponse>('/crypto', query)
+}
+
+/**
+ * GET /api/crypto/batch
+ * 
+ * Поддерживаемые Query параметры:
+ * - ids (string) - список id через запятую
+ * 
+ * Успешный ответ (200 OK):
+ * {
+ *   items: CryptoAsset[];
+ * }
+ */
+export function fetchAssetsByIds(ids: string[]): Promise<{ items: CryptoAsset[] }> {
+  return apiFetch<{ items: CryptoAsset[] }>('/crypto/batch', { ids: ids.join(',') })
 }
