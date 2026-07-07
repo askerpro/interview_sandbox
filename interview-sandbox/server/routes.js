@@ -1,4 +1,4 @@
-import { findCryptoAssets, findCryptoAssetById } from './crypto.js'
+import { findCryptoAssets, findCryptoAssetById, findCryptoAssetsByIds } from './crypto.js'
 import { CATEGORY_LIST } from './data.js'
 
 export function registerRoutes(app) {
@@ -10,7 +10,15 @@ export function registerRoutes(app) {
     response.json(CATEGORY_LIST)
   })
 
-  // Живой тик конкретного актива — для панели выбранного.
+  // Батч свежих цен для выбранных активов: ?ids=a,b,c — один запрос на все.
+  // Важно: регистрируем до '/api/crypto/:id', иначе ':id' перехватит 'batch'.
+  app.get('/api/crypto/batch', async (request, response) => {
+    const raw = typeof request.query.ids === 'string' ? request.query.ids : ''
+    const ids = raw.split(',').map((id) => id.trim()).filter(Boolean)
+    response.json(await findCryptoAssetsByIds(ids))
+  })
+
+  // Живой тик конкретного актива.
   app.get('/api/crypto/:id', async (request, response) => {
     const asset = await findCryptoAssetById(request.params.id)
     if (!asset) {

@@ -2,7 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Provider } from 'react-redux'
-import { App } from './App'
+import { CryptoListView } from './CryptoListView'
 import { store } from './store'
 import './style.css'
 
@@ -18,7 +18,7 @@ ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     <Provider store={store}>
       <QueryClientProvider client={queryClient}>
-        <App />
+        <CryptoListView />
       </QueryClientProvider>
     </Provider>
   </React.StrictMode>,

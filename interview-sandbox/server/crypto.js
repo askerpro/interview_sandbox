@@ -36,17 +36,23 @@ export async function findCryptoAssets({ category, search } = {}) {
   })
 }
 
-export async function findCryptoAssetById(id) {
-  await wait(randomLatency())
-
-  const asset = assets.find((item) => item.id === id)
-  if (!asset) {
-    return null
-  }
-
-  // Живой тик цены: небольшое случайное изменение. Возвращаем новый объект,
-  // не мутируя источник, чтобы полный список не «дрейфовал» от опроса деталей.
+function tickPrice(asset) {
+  // Живой тик цены: небольшое случайное изменение. Новый объект, без мутации
+  // источника, чтобы полный список не «дрейфовал» от опроса цен.
   const changePercent = (Math.random() - 0.5) * 0.06
   const nextPrice = Math.max(0.0001, Number((asset.price * (1 + changePercent)).toFixed(4)))
   return { ...asset, price: nextPrice }
+}
+
+export async function findCryptoAssetById(id) {
+  await wait(randomLatency())
+  const asset = assets.find((item) => item.id === id)
+  return asset ? tickPrice(asset) : null
+}
+
+// Батч: свежие цены для набора выбранных активов за один round-trip (одна задержка).
+export async function findCryptoAssetsByIds(ids) {
+  await wait(randomLatency())
+  const wanted = new Set(ids)
+  return assets.filter((asset) => wanted.has(asset.id)).map(tickPrice)
 }

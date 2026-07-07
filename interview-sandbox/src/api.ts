@@ -27,8 +27,9 @@ export function fetchAssets(params: { category: string; search: string }): Promi
   return apiFetch<CryptoAsset[]>('/crypto', query)
 }
 
-export function fetchAssetById(id: string): Promise<CryptoAsset> {
-  return apiFetch<CryptoAsset>(`/crypto/${encodeURIComponent(id)}`)
+// Батч свежих цен для выбранных активов — один запрос на весь watchlist.
+export function fetchAssetsByIds(ids: string[]): Promise<CryptoAsset[]> {
+  return apiFetch<CryptoAsset[]>('/crypto/batch', { ids: ids.join(',') })
 }
 
 export function fetchCategories(): Promise<string[]> {
