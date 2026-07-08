@@ -18,9 +18,17 @@ function randomLatency() {
 // Без параметров возвращается весь список — на этом и «горит»
 // клиентская фильтрация всего датасета.
 export async function findCryptoAssets({ search, limit = 50, offset = 0 } = {}) {
-  await wait(randomLatency())
-
   const normalizedSearch = (search ?? '').trim().toLowerCase()
+  
+  // Делаем задержку обратно пропорциональной длине запроса.
+  // Запрос "b" будет идти ~2 секунды, а "bitcoin" ~0.5 секунды.
+  // Это гарантированно воспроизведет гонку: старый долгий запрос
+  // перезапишет результаты нового быстрого.
+  let delay = randomLatency()
+  if (normalizedSearch.length > 0) {
+    delay = Math.max(200, 2500 - normalizedSearch.length * 300)
+  }
+  await wait(delay)
 
   let filtered = assets
   if (normalizedSearch) {
