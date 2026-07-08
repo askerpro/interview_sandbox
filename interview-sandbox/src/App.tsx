@@ -36,7 +36,7 @@ type LoadStatus = 'loading' | 'success' | 'error'
 
 // Загрузка списка: первая страница по search + догрузка следующих. Прошлый запрос
 // отменяется через AbortController, поэтому устаревший ответ не перетирает свежий.
-function useAssets(search: string) {
+function useAssets(search: string, onSuccess?: (search: string) => void) {
   const [items, setItems] = useState<CryptoAsset[]>([])
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [nextOffset, setNextOffset] = useState(0)
@@ -51,6 +51,7 @@ function useAssets(search: string) {
         setItems(page.items)
         setNextOffset(page.nextOffset)
         setHasMore(page.hasMore)
+        onSuccess?.(search)
         setStatus('success')
       })
       .catch(() => {
@@ -58,7 +59,7 @@ function useAssets(search: string) {
         setStatus('error')
       })
     return () => controller.abort()
-  }, [search])
+  }, [search, onSuccess])
 
   const loadMore = useCallback(() => {
     if (!hasMore || isLoadingMore) return
@@ -68,10 +69,11 @@ function useAssets(search: string) {
         setItems((prev) => [...prev, ...page.items])
         setNextOffset(page.nextOffset)
         setHasMore(page.hasMore)
+        onSuccess?.(search)
       })
       .catch(() => {})
       .finally(() => setIsLoadingMore(false))
-  }, [search, nextOffset, hasMore, isLoadingMore])
+  }, [search, nextOffset, hasMore, isLoadingMore, onSuccess])
 
   return { items, status, hasMore, isLoadingMore, loadMore }
 }
@@ -125,7 +127,12 @@ function App() {
     [dispatch],
   )
 
-  const { items, status, hasMore, isLoadingMore, loadMore } = useAssets(debouncedSearch)
+  const [appliedSearch, setAppliedSearch] = useState('')
+  const handleSuccess = useCallback((completedSearch: string) => {
+    setAppliedSearch(completedSearch)
+  }, [])
+
+  const { items, status, hasMore, isLoadingMore, loadMore } = useAssets(debouncedSearch, handleSuccess)
   const livePrices = useLivePrices(selectedIds)
 
   const assets = useMemo(() => {
@@ -192,7 +199,9 @@ function App() {
             <div className={isBusy ? 'progress progress--on' : 'progress'} aria-hidden="true">
               <span className="progress-bar" />
             </div>
-            <p className="muted">{assets.length} assets loaded</p>
+            <p className="muted">
+              {assets.length} assets loaded{appliedSearch ? ` for "${appliedSearch}"` : ''}
+            </p>
             <ul className={isBusy ? 'list list--updating' : 'list'}>
               {assets.map((asset) => (
                 <CryptoRow
