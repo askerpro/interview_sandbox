@@ -2,11 +2,6 @@ import { combineReducers, legacy_createStore as createStore } from 'redux'
 import { useDispatch, useSelector, type TypedUseSelectorHook } from 'react-redux'
 import { type CryptoAsset } from './api'
 
-// В сторе живёт только client state — какие активы выбраны (id). Сами объекты
-// активов (server state) лежат в кэше React Query по ключу ['asset', id]:
-// при добавлении объект сидируется в кэш → карточка рисуется сразу с данными,
-// а свежую цену докачивает refetchInterval. Поиск — локальный стейт.
-
 type WatchlistState = {
   selectedItems: Record<string, any>;
 }
@@ -15,7 +10,6 @@ const initialWatchlistState: WatchlistState = {
   selectedItems: {},
 }
 
-// --- actions ---
 const TOGGLE_SELECTION = 'watchlist/toggleSelection'
 
 export function toggleSelection(id: string, asset: CryptoAsset) {
@@ -24,7 +18,6 @@ export function toggleSelection(id: string, asset: CryptoAsset) {
 
 type WatchlistAction = ReturnType<typeof toggleSelection>
 
-// --- reducer: обновляемся иммутабельно, вручную (без Immer/RTK) ---
 function watchlistReducer(
   state: WatchlistState = initialWatchlistState,
   action: WatchlistAction,
@@ -32,13 +25,12 @@ function watchlistReducer(
   switch (action.type) {
     case TOGGLE_SELECTION: {
       const { id, asset } = action.payload
-      const selectedItems = { ...state.selectedItems }
-      if (selectedItems[id]) {
-        delete selectedItems[id]
+      if (state.selectedItems[id]) {
+        delete state.selectedItems[id]
       } else {
-        selectedItems[id] = asset
+        state.selectedItems[id] = asset
       }
-      return { ...state, selectedItems }
+      return state // BUG: returning the same state!
     }
     default:
       return state
