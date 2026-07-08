@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { Provider } from 'react-redux'
 import * as CryptoJS from 'crypto-js'
 import { fetchAssets, fetchAssetsByIds, type CryptoAsset } from './api'
-import { store, useAppDispatch, useAppSelector, toggleSelection } from './store'
+import { store, useAppDispatch, useAppSelector, toggleSelection, setItems, addItems } from './store'
 import './style.css'
 
 const LIVE_POLL_MS = 4000
@@ -37,7 +37,8 @@ type LoadStatus = 'loading' | 'success' | 'error'
 // Загрузка списка: первая страница по search + догрузка следующих. Прошлый запрос
 // отменяется через AbortController, поэтому устаревший ответ не перетирает свежий.
 function useAssets(search: string, onSuccess?: (search: string) => void) {
-  const [items, setItems] = useState<CryptoAsset[]>([])
+  const dispatch = useAppDispatch()
+  const items = useAppSelector((state) => state.assets.items)
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [nextOffset, setNextOffset] = useState(0)
   const [hasMore, setHasMore] = useState(false)
@@ -48,7 +49,7 @@ function useAssets(search: string, onSuccess?: (search: string) => void) {
     setStatus('loading')
     fetchAssets({ search, offset: 0, limit: PAGE_SIZE }, controller.signal)
       .then((page) => {
-        setItems(page.items)
+        dispatch(setItems(page.items))
         setNextOffset(page.nextOffset)
         setHasMore(page.hasMore)
         onSuccess?.(search)
@@ -66,7 +67,7 @@ function useAssets(search: string, onSuccess?: (search: string) => void) {
     setIsLoadingMore(true)
     fetchAssets({ search, offset: nextOffset, limit: PAGE_SIZE })
       .then((page) => {
-        setItems((prev) => [...prev, ...page.items])
+        dispatch(addItems(page.items))
         setNextOffset(page.nextOffset)
         setHasMore(page.hasMore)
         onSuccess?.(search)
@@ -109,20 +110,61 @@ function useLivePrices(selectedIds: string[]): Map<string, number> {
   return prices
 }
 
+function LiveUpdateList({
+  onToggle,
+  onToggleLiveUpdateList,
+}: {
+  onToggle: (asset: CryptoAsset) => void
+  onToggleLiveUpdateList: () => void
+}) {
+  const selectedItems = useAppSelector((state) => state.watchlist.selectedItems)
+  const selectedIds = useMemo(() => Object.keys(selectedItems), [selectedItems])
+
+  const livePrices = useLivePrices(selectedIds)
+
+  if (selectedIds.length === 0) {
+    return null
+  }
+
+  const total = selectedIds.reduce((sum, id) => {
+    return sum + (livePrices.get(id) ?? selectedItems[id].price ?? 0)
+  }, 0)
+
+  return (
+    <div className="selected-header">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <span className="total">Total: {formatPrice(total)}</span>
+        <button onClick={onToggleLiveUpdateList}>Показать/Скрыть</button>
+      </div>
+      <ul className="list">
+        {selectedIds.map((id) => {
+          const asset = selectedItems[id]
+          return (
+            <CryptoRow
+              key={id}
+              asset={asset}
+              isSelected={true}
+              livePrice={livePrices.get(id)}
+              onToggle={onToggle}
+            />
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function App() {
   const dispatch = useAppDispatch()
-  const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
+  const selectedItems = useAppSelector((state) => state.watchlist.selectedItems)
+  const [isWatchlistOpen, setIsWatchlistOpen] = useState(true)
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
 
-  // Снапшот цены на момент добавления — чтобы Total не мигал нулём, пока грузится первый батч.
-  const seedPrices = useRef(new Map<string, number>())
   const onToggle = useCallback(
     (asset: CryptoAsset) => {
-      seedPrices.current.set(asset.id, asset.price)
-      dispatch(toggleSelection(asset.id))
+      dispatch(toggleSelection(asset.id, asset))
     },
     [dispatch],
   )
@@ -133,23 +175,12 @@ function App() {
   }, [])
 
   const { items, status, hasMore, isLoadingMore, loadMore } = useAssets(debouncedSearch, handleSuccess)
-  const livePrices = useLivePrices(selectedIds)
 
   const assets = useMemo(() => {
     if (items.length === 0) return items
-    // Звёздованные — наверх (иммутабельно), чтобы живые строки были на виду.
-    return [...items].sort((a, b) => {
-      const aSelected = selectedSet.has(a.id)
-      const bSelected = selectedSet.has(b.id)
-      if (aSelected === bSelected) return 0
-      return aSelected ? -1 : 1
-    })
-  }, [items, selectedSet])
-
-  // Total портфеля — производное, считаем на лету (живая цена, иначе засиженный снапшот).
-  const total = selectedIds.reduce((sum, id) => {
-    return sum + (livePrices.get(id) ?? seedPrices.current.get(id) ?? 0)
-  }, 0)
+    // Отфильтровываем выбранные элементы, так как они отображаются в отдельном списке сверху.
+    return items.filter(({ id }) => !selectedItems[id])
+  }, [items, selectedItems])
 
   const isSearchPending = search !== debouncedSearch
   const showSkeletons = status === 'loading' && items.length === 0
@@ -160,19 +191,20 @@ function App() {
       <header className="header">
         <h1>Crypto Tracker</h1>
       </header>
+      {Object.keys(selectedItems).length > 0 && <section className="panel selected">
+        {isWatchlistOpen ? (
+          <LiveUpdateList
+            onToggleLiveUpdateList={() => setIsWatchlistOpen((prev) => !prev)}
+            onToggle={onToggle}
+          />
+        ) : (
+          <button onClick={() => setIsWatchlistOpen(true)} className="accordion-button">
+            Показать Watchlist
+          </button>
+        )}
+      </section>}
 
-      <section className="panel selected">
-        <div className="selected-header">
-          <h2>Watchlist ({selectedIds.length})</h2>
-          {selectedIds.length > 0 ? (
-            <span className="total">Total: {formatPrice(total)}</span>
-          ) : (
-            <span className="muted">Star assets with ☆ to track live prices</span>
-          )}
-        </div>
-      </section>
-
-      <section className="panel filters">
+      <section className="panel">
         <div className="search-row">
           <input
             value={search}
@@ -181,9 +213,6 @@ function App() {
           />
           {isBusy ? <span className="spinner" role="status" aria-label="Updating" /> : null}
         </div>
-      </section>
-
-      <section className="panel">
         {status === 'error' ? (
           <p className="error">Failed to load assets. Is the API running?</p>
         ) : showSkeletons ? (
@@ -203,12 +232,12 @@ function App() {
               {assets.length} assets loaded{appliedSearch ? ` for "${appliedSearch}"` : ''}
             </p>
             <ul className={isBusy ? 'list list--updating' : 'list'}>
-              {assets.map((asset) => (
+                  {assets.map((asset, index) => (
                 <CryptoRow
-                  key={asset.id}
+                      key={index}
                   asset={asset}
-                  isSelected={selectedSet.has(asset.id)}
-                  livePrice={livePrices.get(asset.id)}
+                      isSelected={!!selectedItems[asset.id]}
+                      livePrice={undefined}
                   onToggle={onToggle}
                 />
               ))}

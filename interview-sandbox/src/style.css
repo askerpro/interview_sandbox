@@ -251,9 +251,7 @@ button {
 
 /* Selected panel */
 .selected-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+
 }
 
 .selected-header h2 {
