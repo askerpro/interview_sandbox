@@ -1,11 +1,11 @@
-import { memo, useCallback, useEffect, useState, useMemo } from 'react'
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchAssets, type CryptoAsset } from './api'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchAssets, fetchAssetsByIds, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
+import { useDebouncedValue } from './hooks'
 
-// Форматтеры создаём один раз на модуль — Intl.NumberFormat дорогой в конструировании,
-// пересоздавать его на каждый рендер строки не нужно. Мелкие цены (< $1) требуют
-// больше знаков после запятой, крупные — разделители тысяч.
+const LIVE_POLL_MS = 4000
+
 const largePriceFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -16,24 +16,15 @@ const smallPriceFormatter = new Intl.NumberFormat('en-US', {
   currency: 'USD',
   maximumFractionDigits: 6,
 })
-
-export function formatPrice(price: number): string {
+function formatPrice(price: number): string {
   return (price < 1 ? smallPriceFormatter : largePriceFormatter).format(price)
-}
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return debounced
 }
 
 export function CryptoListView() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
@@ -48,30 +39,60 @@ export function CryptoListView() {
 
   const assetsQuery = useInfiniteQuery({
     queryKey: ['assets', debouncedSearch],
-    queryFn: ({ pageParam }) => fetchAssets({ search: debouncedSearch, offset: pageParam as number, limit: 50 }),
+    queryFn: ({ pageParam }) =>
+      fetchAssets({ search: debouncedSearch, offset: pageParam as number, limit: 50 }),
     initialPageParam: 0,
-    getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextOffset : undefined,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
     placeholderData: (previous) => previous,
   })
 
-  const assets = useMemo(() => {
-    const raw = assetsQuery.data?.pages.flatMap(page => page.items) ?? []
-    if (raw.length === 0) return raw
+  // Живые цены — только для звёздованных активов, одним батч-запросом, обновляется по интервалу.
+  // Лежат в отдельном кэше RQ, а не в стейте списка → тик не трогает нетронутые строки.
+  const livePricesQuery = useQuery({
+    queryKey: ['livePrices', selectedIds],
+    queryFn: () => fetchAssetsByIds(selectedIds),
+    enabled: selectedIds.length > 0,
+    refetchInterval: LIVE_POLL_MS,
+    placeholderData: keepPreviousData,
+    select: (data) => new Map(data.items.map((asset) => [asset.id, asset.price])),
+  })
+  const livePrices = livePricesQuery.data
 
-    const selectedSet = new Set(selectedIds)
+  const assets = useMemo(() => {
+    const raw = assetsQuery.data?.pages.flatMap((page) => page.items) ?? []
+    if (raw.length === 0) return raw
+    // Звёздованные — наверх (иммутабельно), чтобы живые строки были на виду.
     return [...raw].sort((a, b) => {
       const aSelected = selectedSet.has(a.id)
       const bSelected = selectedSet.has(b.id)
       if (aSelected === bSelected) return 0
       return aSelected ? -1 : 1
     })
-  }, [assetsQuery.data, selectedIds])
+  }, [assetsQuery.data, selectedSet])
+
+  // Total портфеля — производное, считаем на лету (живая цена, иначе засиженный снапшот).
+  const total = selectedIds.reduce((sum, id) => {
+    const live = livePrices?.get(id)
+    const seeded = queryClient.getQueryData<CryptoAsset>(['asset', id])?.price
+    return sum + (live ?? seeded ?? 0)
+  }, 0)
 
   const isSearchPending = search !== debouncedSearch
   const isBusy = (isSearchPending || assetsQuery.isFetching) && !assetsQuery.isLoading
 
   return (
     <>
+      <section className="panel selected">
+        <div className="selected-header">
+          <h2>Watchlist ({selectedIds.length})</h2>
+          {selectedIds.length > 0 ? (
+            <span className="total">Total: {formatPrice(total)}</span>
+          ) : (
+            <span className="muted">Star assets with ☆ to track live prices</span>
+          )}
+        </div>
+      </section>
+
       <section className="panel filters">
         <div className="search-row">
           <input
@@ -79,7 +100,6 @@ export function CryptoListView() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search by name or symbol…"
           />
-          {/* Спиннер у инпута зажигается сразу с началом дебаунса */}
           {isBusy ? <span className="spinner" role="status" aria-label="Updating" /> : null}
         </div>
       </section>
@@ -100,34 +120,25 @@ export function CryptoListView() {
             <div className={isBusy ? 'progress progress--on' : 'progress'} aria-hidden="true">
               <span className="progress-bar" />
             </div>
-            <p className="muted">
-              {assets.length} assets loaded
-            </p>
+            <p className="muted">{assets.length} assets loaded</p>
             <ul className={isBusy ? 'list list--updating' : 'list'}>
               {assets.map((asset) => (
-                <CryptoCard
+                <CryptoRow
                   key={asset.id}
                   asset={asset}
-                  isSelected={selectedIds.includes(asset.id)}
+                  isSelected={selectedSet.has(asset.id)}
+                  livePrice={livePrices?.get(asset.id)}
                   onToggle={onToggle}
                 />
               ))}
             </ul>
             {assetsQuery.hasNextPage && (
               <button
+                className="load-more"
                 onClick={() => assetsQuery.fetchNextPage()}
                 disabled={assetsQuery.isFetchingNextPage}
-                style={{
-                  width: '100%',
-                  padding: '12px',
-                  marginTop: '16px',
-                  borderRadius: '8px',
-                  border: '1px solid #d1d5db',
-                  background: '#fff',
-                  cursor: 'pointer'
-                }}
               >
-                {assetsQuery.isFetchingNextPage ? 'Loading more...' : 'Load More'}
+                {assetsQuery.isFetchingNextPage ? 'Loading more…' : 'Load More'}
               </button>
             )}
           </>
@@ -137,17 +148,36 @@ export function CryptoListView() {
   )
 }
 
+type Direction = 'up' | 'down' | null
+const ARROW = { up: '▲', down: '▼' } as const
 
-
-function CardView({
+function CryptoRowView({
   asset,
   isSelected,
+  livePrice,
   onToggle,
 }: {
   asset: CryptoAsset
   isSelected: boolean
+  livePrice: number | undefined
   onToggle: (asset: CryptoAsset) => void
 }) {
+  // Звёздованные показывают живую цену; остальные — статичную из списка.
+  const price = livePrice ?? asset.price
+
+  const [direction, setDirection] = useState<Direction>(null)
+  const [delta, setDelta] = useState(0)
+  const lastPrice = useRef<number | null>(null)
+
+  useEffect(() => {
+    const prev = lastPrice.current
+    if (prev != null && prev !== price) {
+      setDirection(price >= prev ? 'up' : 'down')
+      setDelta(price - prev)
+    }
+    lastPrice.current = price
+  }, [price])
+
   return (
     <li className={isSelected ? 'card card--selected' : 'card'} style={{ display: 'block' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', alignItems: 'center', gap: '12px' }}>
@@ -156,7 +186,19 @@ function CardView({
           <span className="card-symbol">{asset.symbol}</span>
         </div>
         <div className="card-meta">
-          <span className="card-price">{formatPrice(asset.price)}</span>
+          <span className="card-price">
+            {formatPrice(price)}
+            {isSelected && direction ? (
+              <>
+                <span style={{ marginLeft: 8 }} className={`arrow--${delta > 0 ? 'up' : 'down'}`}>
+                  {delta > 0 ? '+' : ''}{delta.toFixed(2)}
+                </span>
+                <span style={{ marginLeft: 4 }} className={`arrow arrow--${direction}`}>
+                  {ARROW[direction]}
+                </span>
+              </>
+            ) : null}
+          </span>
           <span className="card-category">{asset.category}</span>
         </div>
         <button
@@ -179,4 +221,4 @@ function CardView({
   )
 }
 
-const CryptoCard = memo(CardView)
+const CryptoRow = memo(CryptoRowView)

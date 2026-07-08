@@ -67,6 +67,28 @@ body {
   color: #fff;
 }
 
+.load-more {
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  color: #374151;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.load-more:hover:not(:disabled) {
+  background: #f9fafb;
+}
+
+.load-more:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* Filters */
 .chips {
   display: flex;
