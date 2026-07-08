@@ -1,19 +1,12 @@
 import { StrictMode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactDOM from 'react-dom/client'
-import {
-  keepPreviousData,
-  QueryClient,
-  QueryClientProvider,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
 import { Provider } from 'react-redux'
 import { fetchAssets, fetchAssetsByIds, type CryptoAsset } from './api'
 import { store, useAppDispatch, useAppSelector, toggleSelection } from './store'
 import './style.css'
 
 const LIVE_POLL_MS = 4000
+const PAGE_SIZE = 50
 
 function formatPrice(price: number): string {
   return `$${price}`;
@@ -28,66 +21,121 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debounced
 }
 
+type LoadStatus = 'loading' | 'success' | 'error'
+
+// Загрузка списка: первая страница по search + догрузка следующих. Прошлый запрос
+// отменяется через AbortController, поэтому устаревший ответ не перетирает свежий.
+function useAssets(search: string) {
+  const [items, setItems] = useState<CryptoAsset[]>([])
+  const [status, setStatus] = useState<LoadStatus>('loading')
+  const [nextOffset, setNextOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setStatus('loading')
+    fetchAssets({ search, offset: 0, limit: PAGE_SIZE }, controller.signal)
+      .then((page) => {
+        setItems(page.items)
+        setNextOffset(page.nextOffset)
+        setHasMore(page.hasMore)
+        setStatus('success')
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setStatus('error')
+      })
+    return () => controller.abort()
+  }, [search])
+
+  const loadMore = useCallback(() => {
+    if (!hasMore || isLoadingMore) return
+    setIsLoadingMore(true)
+    fetchAssets({ search, offset: nextOffset, limit: PAGE_SIZE })
+      .then((page) => {
+        setItems((prev) => [...prev, ...page.items])
+        setNextOffset(page.nextOffset)
+        setHasMore(page.hasMore)
+      })
+      .catch(() => {})
+      .finally(() => setIsLoadingMore(false))
+  }, [search, nextOffset, hasMore, isLoadingMore])
+
+  return { items, status, hasMore, isLoadingMore, loadMore }
+}
+
+// Живые цены только для звёздованных активов: один батч-запрос по интервалу.
+// Интервал чистится в cleanup, поэтому таймер не течёт при смене набора/размонтировании.
+function useLivePrices(selectedIds: string[]): Map<string, number> {
+  const [prices, setPrices] = useState<Map<string, number>>(() => new Map())
+
+  useEffect(() => {
+    if (selectedIds.length === 0) {
+      setPrices(new Map())
+      return
+    }
+    let cancelled = false
+    const load = async () => {
+      try {
+        const { items } = await fetchAssetsByIds(selectedIds)
+        if (cancelled) return
+        setPrices(new Map(items.map((asset) => [asset.id, asset.price])))
+      } catch {
+        // не страшно — мигнёт на следующем тике
+      }
+    }
+    load()
+    const timer = setInterval(load, LIVE_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [selectedIds])
+
+  return prices
+}
 
 function App() {
   const dispatch = useAppDispatch()
-  const queryClient = useQueryClient()
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
 
+  // Снапшот цены на момент добавления — чтобы Total не мигал нулём, пока грузится первый батч.
+  const seedPrices = useRef(new Map<string, number>())
   const onToggle = useCallback(
     (asset: CryptoAsset) => {
-      queryClient.setQueryData(['asset', asset.id], asset)
+      seedPrices.current.set(asset.id, asset.price)
       dispatch(toggleSelection(asset.id))
     },
-    [dispatch, queryClient],
+    [dispatch],
   )
 
-  const assetsQuery = useInfiniteQuery({
-    queryKey: ['assets', debouncedSearch],
-    queryFn: ({ pageParam }) =>
-      fetchAssets({ search: debouncedSearch, offset: pageParam as number, limit: 50 }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
-    placeholderData: (previous) => previous,
-  })
-
-  // Живые цены — только для звёздованных активов, одним батч-запросом, обновляется по интервалу.
-  // Лежат в отдельном кэше RQ, а не в стейте списка → тик не трогает нетронутые строки.
-  const livePricesQuery = useQuery({
-    queryKey: ['livePrices', selectedIds],
-    queryFn: () => fetchAssetsByIds(selectedIds),
-    enabled: selectedIds.length > 0,
-    refetchInterval: LIVE_POLL_MS,
-    placeholderData: keepPreviousData,
-    select: (data) => new Map(data.items.map((asset) => [asset.id, asset.price])),
-  })
-  const livePrices = livePricesQuery.data
+  const { items, status, hasMore, isLoadingMore, loadMore } = useAssets(debouncedSearch)
+  const livePrices = useLivePrices(selectedIds)
 
   const assets = useMemo(() => {
-    const raw = assetsQuery.data?.pages.flatMap((page) => page.items) ?? []
-    if (raw.length === 0) return raw
+    if (items.length === 0) return items
     // Звёздованные — наверх (иммутабельно), чтобы живые строки были на виду.
-    return [...raw].sort((a, b) => {
+    return [...items].sort((a, b) => {
       const aSelected = selectedSet.has(a.id)
       const bSelected = selectedSet.has(b.id)
       if (aSelected === bSelected) return 0
       return aSelected ? -1 : 1
     })
-  }, [assetsQuery.data, selectedSet])
+  }, [items, selectedSet])
 
   // Total портфеля — производное, считаем на лету (живая цена, иначе засиженный снапшот).
   const total = selectedIds.reduce((sum, id) => {
-    const live = livePrices?.get(id)
-    const seeded = queryClient.getQueryData<CryptoAsset>(['asset', id])?.price
-    return sum + (live ?? seeded ?? 0)
+    return sum + (livePrices.get(id) ?? seedPrices.current.get(id) ?? 0)
   }, 0)
 
   const isSearchPending = search !== debouncedSearch
-  const isBusy = (isSearchPending || assetsQuery.isFetching) && !assetsQuery.isLoading
+  const showSkeletons = status === 'loading' && items.length === 0
+  const isBusy = isSearchPending || status === 'loading'
 
   return (
     <main className="container">
@@ -118,9 +166,9 @@ function App() {
       </section>
 
       <section className="panel">
-        {assetsQuery.isError ? (
+        {status === 'error' ? (
           <p className="error">Failed to load assets. Is the API running?</p>
-        ) : assetsQuery.isLoading ? (
+        ) : showSkeletons ? (
           <ul className="list">
             {Array.from({ length: 6 }).map((_, index) => (
               <li key={index} className="card card--skeleton">
@@ -140,18 +188,14 @@ function App() {
                   key={asset.id}
                   asset={asset}
                   isSelected={selectedSet.has(asset.id)}
-                  livePrice={livePrices?.get(asset.id)}
+                  livePrice={livePrices.get(asset.id)}
                   onToggle={onToggle}
                 />
               ))}
             </ul>
-            {assetsQuery.hasNextPage && (
-              <button
-                className="load-more"
-                onClick={() => assetsQuery.fetchNextPage()}
-                disabled={assetsQuery.isFetchingNextPage}
-              >
-                {assetsQuery.isFetchingNextPage ? 'Loading more…' : 'Load More'}
+            {hasMore && (
+              <button className="load-more" onClick={loadMore} disabled={isLoadingMore}>
+                {isLoadingMore ? 'Loading more…' : 'Load More'}
               </button>
             )}
           </>
@@ -241,14 +285,10 @@ if (!rootElement) {
   throw new Error('Root element #app was not found')
 }
 
-const queryClient = new QueryClient()
-
 ReactDOM.createRoot(rootElement).render(
   <StrictMode>
     <Provider store={store}>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
+      <App />
     </Provider>
   </StrictMode>,
 )
