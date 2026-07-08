@@ -11,24 +11,23 @@ import {
 import { Provider } from 'react-redux'
 import { fetchAssets, fetchAssetsByIds, type CryptoAsset } from './api'
 import { store, useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { useDebouncedValue } from './hooks'
 import './style.css'
 
 const LIVE_POLL_MS = 4000
 
-const largePriceFormatter = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 2,
-})
-const smallPriceFormatter = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 6,
-})
 function formatPrice(price: number): string {
-  return (price < 1 ? smallPriceFormatter : largePriceFormatter).format(price)
+  return `$${price}`;
 }
+
+export function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs)
+    return () => clearTimeout(timer)
+  }, [value, delayMs])
+  return debounced
+}
+
 
 function App() {
   const dispatch = useAppDispatch()
