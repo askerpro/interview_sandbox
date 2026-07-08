@@ -3,14 +3,22 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAssets, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
 
-/**
- * A fake utility that simulates a CPU-heavy formatting operation.
- * Used to artificially make the component heavier for testing purposes.
- */
-export function fakeHeavyFormatPrice(price: number): string {
-  const start = performance.now()
-  while (performance.now() - start < 0.1) {}
-  return '$' + price
+// Форматтеры создаём один раз на модуль — Intl.NumberFormat дорогой в конструировании,
+// пересоздавать его на каждый рендер строки не нужно. Мелкие цены (< $1) требуют
+// больше знаков после запятой, крупные — разделители тысяч.
+const largePriceFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 2,
+})
+const smallPriceFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 6,
+})
+
+export function formatPrice(price: number): string {
+  return (price < 1 ? smallPriceFormatter : largePriceFormatter).format(price)
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -148,7 +156,7 @@ function CardView({
           <span className="card-symbol">{asset.symbol}</span>
         </div>
         <div className="card-meta">
-          <span className="card-price">{fakeHeavyFormatPrice(asset.price)}</span>
+          <span className="card-price">{formatPrice(asset.price)}</span>
           <span className="card-category">{asset.category}</span>
         </div>
         <button

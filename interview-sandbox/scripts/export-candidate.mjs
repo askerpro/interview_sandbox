@@ -10,12 +10,12 @@ import path from 'node:path'
 const projectRoot = path.resolve(fileURLToPath(import.meta.url), '../..')
 const targetDir = path.resolve(projectRoot, '../candidate-export')
 
-// scripts/ вырезаем целиком: goto-stage.mjs палит структуру стадий и тэг
-// reference-solution, а export-candidate.mjs кандидату просто не нужен.
+// scripts/ вырезаем целиком: export-candidate.mjs кандидату не нужен, а сам
+// факт наличия интервьюерских инструментов — лишний сигнал.
 const EXCLUDE = new Set(['node_modules', 'dist', '.git', '.claude', 'scripts'])
 
 // Эти npm-скрипты — инструменты интервьюера, в кандидатской копии им не место.
-const INTERVIEWER_ONLY_NPM_SCRIPTS = ['export:candidate', 'stage']
+const INTERVIEWER_ONLY_NPM_SCRIPTS = ['export:candidate']
 
 if (existsSync(targetDir)) {
   rmSync(targetDir, { recursive: true, force: true })

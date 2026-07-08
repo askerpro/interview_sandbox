@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAssetsByIds, type CryptoAsset } from './api'
 import { useAppDispatch, useAppSelector, toggleSelection } from './store'
-import { fakeHeavyFormatPrice as formatPrice } from './CryptoListView'
+import { formatPrice } from './CryptoListView'
 
 const LIVE_POLL_MS = 4000
 
@@ -11,7 +11,11 @@ export function WatchlistView() {
   const queryClient = useQueryClient()
   const selectedIds = useAppSelector((state) => state.watchlist.selectedIds)
 
-  const onRemove = (asset: CryptoAsset) => dispatch(toggleSelection(asset.id))
+  // Стабильная ссылка — иначе memo(LiveCard) пересобирался бы на каждый ре-рендер родителя.
+  const onRemove = useCallback(
+    (asset: CryptoAsset) => dispatch(toggleSelection(asset.id)),
+    [dispatch],
+  )
 
   const batch = useQuery({
     queryKey: ['watchlist', selectedIds],

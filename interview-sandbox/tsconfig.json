@@ -7,7 +7,7 @@
     "jsx": "react-jsx",
     "allowArbitraryExtensions": true,
     "skipLibCheck": true,
-    "strict": false,
+    "strict": true,
 
     /* Bundler mode */
     "moduleResolution": "bundler",
@@ -17,8 +17,8 @@
     "noEmit": true,
 
     /* Linting */
-    "noUnusedLocals": false,
-    "noUnusedParameters": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
