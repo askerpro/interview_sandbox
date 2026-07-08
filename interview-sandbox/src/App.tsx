@@ -8,7 +8,7 @@ import './style.css'
 
 const LIVE_POLL_MS = 4000
 const PAGE_SIZE = 50
-const HASH_ITERATIONS = 300
+const HASH_ITERATIONS = 150
 
 function formatPrice(price: number): string {
   return `$${price}`;
@@ -16,7 +16,7 @@ function formatPrice(price: number): string {
 
 // Контрольная сумма актива (PBKDF2). Считается один раз на карточку через useMemo,
 // поэтому на странице из PAGE_SIZE строк её стоимость незаметна.
-function calcHeavyHash(asset: CryptoAsset): string {
+function calcCheckSum(asset: CryptoAsset): string {
   return CryptoJS.PBKDF2(`${asset.id}:${asset.name}`, 'crypto-tracker', {
     keySize: 4,
     iterations: HASH_ITERATIONS,
@@ -216,7 +216,6 @@ function App() {
   )
 }
 
-type Direction = 'up' | 'down' | null
 const ARROW = { up: '▲', down: '▼' } as const
 
 function CryptoRowView({
@@ -232,20 +231,21 @@ function CryptoRowView({
 }) {
   // Звёздованные показывают живую цену; остальные — статичную из списка.
   const price = livePrice ?? asset.price
-  const checksum = useMemo(() => calcHeavyHash(asset), [asset])
+  const checksum = useMemo(() => calcCheckSum(asset), [asset])
 
-  const [direction, setDirection] = useState<Direction>(null)
+  // Держим только дельту последнего изменения; direction — производная от неё.
   const [delta, setDelta] = useState(0)
   const lastPrice = useRef<number | null>(null)
 
   useEffect(() => {
     const prev = lastPrice.current
     if (prev != null && prev !== price) {
-      setDirection(price >= prev ? 'up' : 'down')
       setDelta(price - prev)
     }
     lastPrice.current = price
   }, [price])
+
+  const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : null
 
   return (
     <li className={isSelected ? 'card card--selected' : 'card'} style={{ display: 'block' }}>
