@@ -1,15 +1,26 @@
 import { StrictMode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import { Provider } from 'react-redux'
+import * as CryptoJS from 'crypto-js'
 import { fetchAssets, fetchAssetsByIds, type CryptoAsset } from './api'
 import { store, useAppDispatch, useAppSelector, toggleSelection } from './store'
 import './style.css'
 
 const LIVE_POLL_MS = 4000
 const PAGE_SIZE = 50
+const HASH_ITERATIONS = 300
 
 function formatPrice(price: number): string {
   return `$${price}`;
+}
+
+// Контрольная сумма актива (PBKDF2). Считается один раз на карточку через useMemo,
+// поэтому на странице из PAGE_SIZE строк её стоимость незаметна.
+function calcHeavyHash(asset: CryptoAsset): string {
+  return CryptoJS.PBKDF2(`${asset.id}:${asset.name}`, 'crypto-tracker', {
+    keySize: 4,
+    iterations: HASH_ITERATIONS,
+  }).toString()
 }
 
 export function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -221,6 +232,7 @@ function CryptoRowView({
 }) {
   // Звёздованные показывают живую цену; остальные — статичную из списка.
   const price = livePrice ?? asset.price
+  const checksum = useMemo(() => calcHeavyHash(asset), [asset])
 
   const [direction, setDirection] = useState<Direction>(null)
   const [delta, setDelta] = useState(0)
@@ -271,6 +283,7 @@ function CryptoRowView({
         <summary style={{ cursor: 'pointer', fontSize: '13px', color: '#6b7280', userSelect: 'none' }}>Market data</summary>
         <div style={{ marginTop: '8px', fontSize: '12px', color: '#6b7280' }}>
           <p style={{ margin: '0 0 4px 0' }}>Asset ID: {asset.id}</p>
+          <p style={{ margin: '0 0 4px 0', fontFamily: 'monospace' }}>Checksum: {checksum}</p>
           <p style={{ margin: 0 }}>Classified as {asset.category} token.</p>
         </div>
       </details>
